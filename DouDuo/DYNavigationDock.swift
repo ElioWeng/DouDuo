@@ -588,7 +588,10 @@ struct DDGlassBottomBar: View {
     private var ink: Color { overVideo ? .white : Color.primary }
     /// 胶囊当前最接近的标签（滑动中高亮随之变化，+ 不参与）
     private var highlighted: Item {
-        Item.allCases.min(by: { abs(Double($0.rawValue) - capsuleSlot) < abs(Double($1.rawValue) - capsuleSlot) }) ?? selected
+        if capsuleSlot < 0.5 { return .home }
+        if capsuleSlot < 2 { return .friends }
+        if capsuleSlot < 3.5 { return .messages }
+        return .mine
     }
 
     var body: some View {
