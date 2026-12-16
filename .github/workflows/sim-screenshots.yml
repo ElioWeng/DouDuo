@@ -1,0 +1,131 @@
+name: Simulator screenshots
+
+# 在 GitHub 的 macOS runner 上用 iPhone 模拟器跑 App 并截图（未登录界面）。
+# 只截图，不改 App 功能代码；切页靠已有的启动参数 -duoduomain_tab_v1。
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: sim-screenshots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screenshots:
+    runs-on: xcode-27
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 选择 Xcode 并检查 iOS SDK
+        run: |
+          set -euo pipefail
+          CANDIDATE=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1 || true)
+          [ -n "$CANDIDATE" ] || { echo "::error::runner 上没有 Xcode"; exit 1; }
+          sudo xcode-select -s "$CANDIDATE"
+          xcodebuild -version
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          echo "iphonesimulator SDK = $SDK"
+
+      - name: 安装 XcodeGen
+        run: |
+          brew install xcodegen || brew upgrade xcodegen
+          xcodegen --version
+
+      - name: 还原 VLCKit（约 1GB，走缓存）
+        id: vlckit
+        uses: actions/cache@v4
+        with:
+          path: Vendor/VLCKit/VLCKit-all.xcframework
+          key: vlckit-3.6.0-${{ runner.os }}-${{ runner.arch }}
+
+      - name: 下载 VLCKit
+        if: steps.vlckit.outputs.cache-hit != 'true'
+        run: sh scripts/fetch-vlckit.sh
+
+      - name: 生成工程
+        run: xcodegen generate
+
+      - name: 编译模拟器版（不签名）
+        run: |
+          set -o pipefail
+          mkdir -p build screenshots
+          xcodebuild \
+            -project DouDuo.xcodeproj \
+            -scheme DouDuo \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            build > build.log 2>&1 || {
+              echo "::error::编译失败"
+              grep -nE "(: error:|fatal error|Failed frontend|Stack dump|Segmentation|Assertion)" build.log | head -200 || true
+              tail -200 build.log
+              exit 1
+            }
+          tail -20 build.log
+          APP=$(find build/DerivedData/Build/Products -maxdepth 2 -name 'DouDuo.app' | head -1)
+          echo "APP=$APP"
+          [ -n "$APP" ] || { echo "::error::找不到 DouDuo.app"; exit 1; }
+          echo "$APP" > build/app-path.txt
+
+      - name: 启动模拟器并截图
+        run: |
+          set -uo pipefail
+          APP=$(cat build/app-path.txt)
+          echo "可用模拟器："
+          xcrun simctl list devices available | head -60
+          # 优先挑一台 iPhone（名字里带 iPhone 的第一台可用设备）
+          UDID=$(xcrun simctl list devices available \
+            | grep -E '^\s+iPhone' \
+            | head -1 \
+            | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
+          echo "UDID=$UDID"
+          [ -n "$UDID" ] || { echo "::error::没有可用的 iPhone 模拟器"; exit 1; }
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b || true
+          xcrun simctl install "$UDID" "$APP"
+
+          shot() {
+            local tab="$1" out="$2"
+            xcrun simctl terminate "$UDID" me.rrmm.douduo 2>/dev/null || true
+            sleep 2
+            xcrun simctl launch "$UDID" me.rrmm.douduo \
+              -douyin_chrome_mode_v1 classic \
+              -douyin_muted_v1 YES \
+              -douyin_autoplay_v1 NO \
+              -douduo_dismissed_update_v1 9.9.9 \
+              -duoduomain_tab_v1 "$tab" || true
+            sleep 15
+            xcrun simctl io "$UDID" screenshot "screenshots/$out" || true
+            ls -lh "screenshots/$out" || true
+          }
+
+          shot "首页" sim-home.png
+          shot "消息" sim-messages.png
+          shot "我的" sim-profile.png
+          ls -lh screenshots/
+
+      - name: 上传截图
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sim-screenshots-${{ github.run_number }}
+          path: screenshots/*.png
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: 上传编译日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sim-build-log-${{ github.run_number }}
+          path: build.log
+          if-no-files-found: ignore
+          retention-days: 7
