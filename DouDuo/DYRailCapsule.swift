@@ -49,7 +49,7 @@ struct DYRailCapsule: View {
         }
         .padding(.vertical, short ? 6 : 8)
         .frame(width: railWidth)
-        .modifier(DYRailCapsuleBackground(concept: concept))
+        // 原版抖音右侧操作列：图标数字直接浮在视频上，不画整列玻璃外框
         .frame(width: Self.columnWidth)
     }
 
@@ -107,7 +107,6 @@ struct DYRailMoreLabel: View {
             .foregroundStyle(tint)
             .frame(width: d, height: d)
             .contentShape(Circle())
-            .ddMediaGlassCircle()
             .frame(width: DYRailCapsule.columnWidth)
     }
 }
