@@ -563,3 +563,83 @@ struct DYClassicBottomBarHost<More: View>: View {
         .ignoresSafeArea(.container, edges: .bottom)
     }
 }
+
+// MARK: - 全玻璃悬浮底栏（fork 改造，参考图结构）
+
+/// 悬浮横条液态玻璃胶囊底栏：首页 / 朋友 / + / 消息 / 我。
+/// 离屏幕底部和两侧有边距，半透明玻璃，背景内容从下面透出来；消息带红色未读角标。
+struct DDGlassBottomBar: View {
+    enum Item { case home, friends, messages, mine }
+    let selected: Item
+    let unread: Int
+    /// 叠在视频上时用白字；消息/我的页跟随系统前景色
+    var overVideo = true
+    let onHome: () -> Void
+    let onFriends: () -> Void
+    let onPlus: () -> Void
+    let onMessages: () -> Void
+    let onMine: () -> Void
+
+    private var ink: Color { overVideo ? .white : Color.primary }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            item("首页", .home, action: onHome)
+            item("朋友", .friends, action: onFriends)
+            plusButton
+            item("消息", .messages, badge: unread, action: onMessages)
+            item("我", .mine, action: onMine)
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 58)
+        .ddGlassPill()
+        .overlay(Capsule().stroke(.white.opacity(overVideo ? 0.22 : 0.12), lineWidth: 0.6))
+        .shadow(color: .black.opacity(0.28), radius: 14, y: 5)
+        .padding(.horizontal, 18)
+        .padding(.bottom, 10)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("douyin.glassBottomBar")
+    }
+
+    private func item(_ title: String, _ target: Item, badge: Int = 0, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 16, weight: selected == target ? .bold : .regular))
+                .foregroundStyle(ink.opacity(selected == target ? 1 : 0.62))
+                .shadow(color: .black.opacity(overVideo ? 0.4 : 0), radius: 3, y: 1)
+                .overlay(alignment: .topTrailing) {
+                    if badge > 0 {
+                        Text(badge > 99 ? "99+" : String(badge))
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 5)
+                            .frame(minWidth: 17, minHeight: 17)
+                            .background(Capsule().fill(Color.pink))
+                            .fixedSize()
+                            .offset(x: 14, y: -9)
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 58)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("douyin.glassTab.\(title)")
+        .accessibilityValue(selected == target ? "已选择" : "")
+    }
+
+    private var plusButton: some View {
+        Button(action: onPlus) {
+            Image(systemName: "plus")
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(ink)
+                .frame(width: 42, height: 30)
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(ink.opacity(0.9), lineWidth: 1.8))
+                .frame(maxWidth: .infinity, minHeight: 58)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("发布作品")
+        .accessibilityIdentifier("douyin.glassTab.plus")
+    }
+}

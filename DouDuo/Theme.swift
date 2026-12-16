@@ -162,11 +162,23 @@ extension EnvironmentValues {
 
 // MARK: - 全液态玻璃（fork 改造）：背景光晕 + 玻璃卡片 / 胶囊
 
-/// 消息页 / 我的页的玻璃背景：深色渐变底 + 彩色光晕，玻璃卡片叠上去有折射感。
+/// 消息页 / 我的页的玻璃背景：照片壁纸全屏透出（自己的封面/头像放大模糊）；
+/// 没有照片时深色渐变底 + 彩色光晕。玻璃卡片叠上去有折射感。
 struct DDGlassBackdrop: View {
+    var photoURL: String? = nil
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         ZStack {
+            if let photoURL, let url = URL(string: photoURL) {
+                CachedAsyncImage(url: url, thumbnailMaxPixel: 900) { image in
+                    image.resizable().scaledToFill()
+                } placeholder: {
+                    Color.clear
+                }
+                .blur(radius: 28)
+                .scaleEffect(1.25)
+                .overlay(Color.black.opacity(scheme == .dark ? 0.42 : 0.18))
+            }
             LinearGradient(colors: scheme == .dark
                 ? [Color(red: 0.05, green: 0.05, blue: 0.10), Color(red: 0.10, green: 0.06, blue: 0.14), Color.black]
                 : [Color(red: 0.92, green: 0.94, blue: 1.0), Color(red: 0.98, green: 0.92, blue: 0.96), Color.white],
@@ -212,5 +224,17 @@ extension View {
             self.background(selected ? Color.pink.opacity(0.28) : Color.clear, in: Capsule())
                 .background(.ultraThinMaterial, in: Capsule())
         }
+    }
+}
+
+extension View {
+    /// 数据条玻璃胶囊的彩色描边（参考图获赞/互关/关注那条）。
+    func ddGlassRainbowStroke() -> some View {
+        overlay(
+            Capsule().stroke(
+                LinearGradient(colors: [.pink.opacity(0.85), .purple.opacity(0.7), .cyan.opacity(0.85)],
+                               startPoint: .leading, endPoint: .trailing),
+                lineWidth: 1.2)
+        )
     }
 }

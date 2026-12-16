@@ -2117,6 +2117,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     private var showSearch: Bool { searchSession != nil }
     @State var lastFeedPull = Date.distantPast
     @State private var showMine = false
+    @State private var showGlassUpload = false
     /// 顶栏「我的」按钮用的账号头像
     @State private var myUser: DYUser?
     @State private var authorTarget: DYAweme.Author?
@@ -2507,6 +2508,20 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
 
     var body: some View {
         loadedFeed
+        .overlay(alignment: .bottom) {
+            if !commentsOpen, !immersiveOn, !(tab == .live && live.entered), authorTarget == nil, !showSearch {
+                DDGlassBottomBar(
+                    selected: tab == .follow ? .friends : .home,
+                    unread: noticeUnread,
+                    overVideo: true,
+                    onHome: { if tab != .recommend { tapChannel(.recommend, switchTab: selectTab) } },
+                    onFriends: { if tab != .follow { tapChannel(.follow, switchTab: selectTab) } },
+                    onPlus: { showGlassUpload = true },
+                    onMessages: { messagesStartOnMine = false; showMessages = true },
+                    onMine: { messagesStartOnMine = true; showMessages = true })
+            }
+        }
+        .sheet(isPresented: $showGlassUpload) { DYUploadScreen() }
         .dyTwoFingerSwipe(enabled: twoFingerEnabled) { handleTwoFinger($0) }
         .dyGestureGuide(eligible: twoFingerEnabled && authorTarget == nil, channels: DYTab.allCases.map(\.title))
         .modifier(DYSearchPresentation(bridge: bridge, session: $searchSession, isSplit: $searchIsSplit,
@@ -3516,6 +3531,15 @@ enum DDNewDefaults {
         if changed { d.set(true, forKey: noticeKey) }
     }
 
+    /// 全玻璃第二版：覆盖安装后默认切到「默认」模式（悬浮玻璃胶囊底栏），只切一次；
+    /// 之后 Ma 在设置里改回别的模式就不再动。
+    static let glassV2Key = "douduo_glass_v2_applied"
+    static func applyGlassV2(_ d: UserDefaults = .standard) {
+        guard !d.bool(forKey: glassV2Key) else { return }
+        d.set(true, forKey: glassV2Key)
+        d.set(DDChromeMode.classic.rawValue, forKey: DDChromeMode.key)
+    }
+
     /// 首页出来后提示一次（晚一点，免得跟「已静音播放」挤在一起）
     @MainActor static func announce(_ feed: DYFeedModel) {
         let d = UserDefaults.standard
@@ -3809,6 +3833,7 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
     /// 以前是 @State + SwiftUI 的 TabView 选中态，重启后系统把界面恢复到「消息」，但代码里还是「首页」，
     /// 于是停在信息页、外面的视频却在播。现在两边共用这一个值。
     @AppStorage(DYMainTab.storageKey) private var mainTabRaw = DYMainTab.home.rawValue
+    @State private var showGlassUpload = false
     private var mainTab: DYMainTab {
         get { DYMainTab(rawValue: mainTabRaw) ?? .home }
         nonmutating set { mainTabRaw = newValue.rawValue }
@@ -4243,20 +4268,29 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                                         onSettings: { showSettings = true })
                         .ignoresSafeArea(.container, edges: [.bottom, .trailing])
                 }
-            } else if !DYClassicBarState.shared.hidden.contains(mainTab) {
-                DYClassicBottomBarHost(tab: mainTab, unread: noticeUnread, immersive: cleanScreen && mainTab == .home,
-                                   onSelect: { target in
-                                       mainTab = target
-                                   },
-                                   onImmersive: {
-                                       if mainTab != .home { mainTab = .home }
-                                       cleanScreen.toggle()
-                                   }) { moreExtrasMenu }
+            } else if !DYClassicBarState.shared.hidden.contains(mainTab), !(cleanScreen && mainTab == .home) {
+                DDGlassBottomBar(
+                    selected: mainTab == .mine ? .mine : mainTab == .messages ? .messages
+                        : tab == .follow ? .friends : .home,
+                    unread: noticeUnread,
+                    overVideo: mainTab == .home,
+                    onHome: {
+                        if mainTab != .home { mainTab = .home }
+                        if tab != .recommend { tapChannel(.recommend) }
+                    },
+                    onFriends: {
+                        if mainTab != .home { mainTab = .home }
+                        if tab != .follow { tapChannel(.follow) }
+                    },
+                    onPlus: { showGlassUpload = true },
+                    onMessages: { mainTab = .messages },
+                    onMine: { mainTab = .mine })
             }
         }
         // Only the tab selector inherits this accent. Every tab restores the
         // existing default tint; explicitly styled buttons keep their colors.
         .tint(theme.accent.color(for: scheme))
+        .sheet(isPresented: $showGlassUpload) { DYUploadScreen() }
         .toolbarColorScheme(mainTab == .home ? .dark : nil, for: .tabBar)
         // The tab container owns the system status bar when the toolbar axis changes.
         .dyCommentStatusVisibility(hidden: mainTab == .home && hidesCommentStatus)

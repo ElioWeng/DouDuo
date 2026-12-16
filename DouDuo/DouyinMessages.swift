@@ -717,6 +717,9 @@ struct DYMessagesScreen: View {
     /// 概念简洁：右下角换成首页那根导航胶囊（推荐 / 直播 / 信息 / 我的 / 更多），参数 = 当前是否在「我的」、切信息/我的
     var conceptNav: ((Bool, Int, @escaping (Bool) -> Void) -> AnyView)? = nil
     @State private var showingMine = false
+    /// 全玻璃结构（参考图）筛选胶囊：all 全部 / unread 未读 / pinned 置顶 / group 群聊
+    @State private var glassFilter = "all"
+    @State private var showGlassUpload = false
     /// 「我的」第一次切过去后就常驻（隐藏而不销毁），之后信息 ⇄ 我的来回切不再重建、不重拉资料和作品
     @State private var mineMounted = false
     let onWeb: (URL) -> Void
@@ -856,11 +859,11 @@ struct DYMessagesScreen: View {
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .ignoresSafeArea(.all, edges: [.top, .bottom])
                             } else if !navigation.hasDetail {
-                                DDGlassBackdrop()
+                                DDGlassBackdrop(photoURL: DYMineScreen.cachedUser?.cover ?? DYMineScreen.cachedUser?.avatar)
                             } else {
                                 // 进了分类 / 聊天也要自己铺满底色：右侧栏那一列原来没人画，靠系统给全屏页垫的底，
                                 // 切后台再回来那层底会丢，露出下面的视频
-                                DDGlassBackdrop()
+                                DDGlassBackdrop(photoURL: DYMineScreen.cachedUser?.cover ?? DYMineScreen.cachedUser?.avatar)
                             }
                         }
                     }
@@ -899,6 +902,23 @@ struct DYMessagesScreen: View {
             .ignoresSafeArea(.keyboard)   // 键盘不给这一层减高度：右侧栏是贴底排的，减高度就整列上移
 
         }
+        .overlay(alignment: .bottom) {
+            // 全玻璃悬浮底栏（参考图）：只在全屏盖上来的形态画；经典 Tab 形态由外层底栏负责
+            if onClose != nil, !navigation.hasDetail {
+                DDGlassBottomBar(
+                    selected: showingMine ? .mine : .messages,
+                    unread: 0,
+                    overVideo: false,
+                    onHome: { onClose?() },
+                    onFriends: { onClose?() },
+                    onPlus: { showGlassUpload = true },
+                    onMessages: { showingMine = false },
+                    onMine: {
+                        if mineContent != nil { showingMine = true } else { onMine?() }
+                    })
+            }
+        }
+        .sheet(isPresented: $showGlassUpload) { DYUploadScreen() }
         .overlay {
             if openingChat == "forwarded-share", let forwardedShare {
                 VStack(spacing: 12) {
@@ -1566,6 +1586,15 @@ struct DYMessagesScreen: View {
         return box.preview.isEmpty ? "非好友发来的私信" : box.preview
     }
     private var friendConversations: [DYConversationRow] { conversations.filter { !$0.stranger && !cache.isUnfollowed($0) && cache.hiddenConversations[$0.id] == nil } }
+    /// 筛选胶囊过滤后的会话（全部 = 原列表）
+    private var filteredConversations: [DYConversationRow] {
+        switch glassFilter {
+        case "unread": return friendConversations.filter { (Int($0.badge) ?? 0) > 0 }
+        case "pinned": return friendConversations.filter { $0.isPinned == true }
+        case "group": return friendConversations.filter { $0.kind == 2 }
+        default: return friendConversations
+        }
+    }
     private var unfollowedConversations: [DYConversationRow] { conversations.filter { cache.isUnfollowed($0) } }
     private var strangerConversations: [DYConversationRow] { conversations.filter(\.stranger) }
 
@@ -1574,7 +1603,7 @@ struct DYMessagesScreen: View {
             if conversations.isEmpty {
                 Text(chatStatus).font(.footnote).foregroundStyle(.secondary).padding(20)
             }
-            ForEach(friendConversations) { row in
+            ForEach(filteredConversations) { row in
                 Button { Task { await openConversation(row) } } label: {
                     DYConversationCell(row: row, compact: compactSidebar, relation: cache.relationLabel(row), followsMe: cache.followsMe(row))
                 }
@@ -2332,20 +2361,33 @@ struct DYMessagesScreen: View {
 
     private var root: some View {
         VStack(spacing: 0) {
-            HStack {
+            HStack(spacing: 10) {
                 Text("消息").font(compactSidebar ? .headline : .title2.weight(.semibold))
                 Spacer(minLength: 0)
+                Button { selectCategory(.system) } label: {
+                    Image(systemName: "bell").font(.body.weight(.medium))
+                        .frame(width: 38, height: 38).contentShape(Circle())
+                }
+                .buttonStyle(.plain).ddGlassCircle()
+                .accessibilityLabel("系统消息")
+                .accessibilityIdentifier("douyin.messages.bell")
+                Button { selectCategory(.interactive) } label: {
+                    Image(systemName: "heart").font(.body.weight(.medium))
+                        .frame(width: 38, height: 38).contentShape(Circle())
+                }
+                .buttonStyle(.plain).ddGlassCircle()
+                .accessibilityLabel("互动消息")
+                .accessibilityIdentifier("douyin.messages.interactive.top")
             }
             .padding(.horizontal, 20)
             .frame(height: theme.messages.headerHeight)
             .padding(.top, messageTopInset)
-            .background(theme.messages.sidebarTint)
             .accessibilityIdentifier("douyin.messages.list.title")
-            Divider()
             List {
                 Group {
                     friendStrip
-                    if #unavailable(iOS 27.1) { categoryStrip } else if isClassicChrome { DYHorizontalBarOnly { categoryStrip } }
+                    filterPills
+                    groupGlassRows
                     conversationRows
                     if let error, recent.isEmpty {
                         VStack(spacing: 10) {
@@ -2369,8 +2411,62 @@ struct DYMessagesScreen: View {
             }
             .refreshable { await loadRoot() }
         }
-        .background(theme.messages.sidebarTint)
         .foregroundStyle(Color.primary)
+    }
+
+    /// 参考图筛选胶囊：全部 / 未读 / 置顶 / 群聊（真过滤会话列表）
+    private var filterPills: some View {
+        HStack(spacing: 10) {
+            ForEach([("all", "全部"), ("unread", "未读"), ("pinned", "置顶"), ("group", "群聊")], id: \.0) { item in
+                Button { glassFilter = item.0 } label: {
+                    Text(item.1).font(.subheadline.weight(glassFilter == item.0 ? .bold : .medium))
+                        .foregroundStyle(Color.primary.opacity(glassFilter == item.0 ? 1 : 0.65))
+                        .frame(maxWidth: .infinity).padding(.vertical, 8)
+                        .ddGlassPill(selected: glassFilter == item.0)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("douyin.messages.filter.\(item.0)")
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 8)
+    }
+
+    /// 参考图分组横条玻璃行：互动 / 粉丝 / 系统 / 陌生人（现有分类入口，带真实未读数）
+    private var groupGlassRows: some View {
+        VStack(spacing: 10) {
+            groupRow(.interactive, icon: "heart.fill", title: "互动消息",
+                     badge: (counts[DYNoticeGroup.comment.rawValue] ?? 0) + (counts[DYNoticeGroup.digg.rawValue] ?? 0))
+            groupRow(.fans, icon: "person.fill", title: "粉丝消息",
+                     badge: counts[DYNoticeGroup.fans.rawValue] ?? 0)
+            groupRow(.system, icon: "bell.fill", title: "系统通知",
+                     badge: counts[DYNoticeGroup.system.rawValue] ?? 0)
+            groupRow(.stranger, icon: "person.crop.circle.badge.questionmark", title: "陌生人消息",
+                     badge: strangerBadge)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 6)
+    }
+
+    private func groupRow(_ route: DYMsgRoute, icon: String, title: String, badge: Int) -> some View {
+        Button { selectCategory(route) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: icon).font(.body).foregroundStyle(Color.primary.opacity(0.85))
+                Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Color.primary)
+                Spacer(minLength: 0)
+                if badge > 0 {
+                    Text(badge > 99 ? "99+" : "\(badge)")
+                        .font(.caption2.weight(.bold)).foregroundStyle(.white)
+                        .padding(.horizontal, 6).frame(minWidth: 18, minHeight: 18)
+                        .background(Capsule().fill(Color.pink))
+                }
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.primary.opacity(0.45))
+            }
+            .padding(.horizontal, 16).padding(.vertical, 13)
+            .ddGlassPill()
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("douyin.messages.group.\(route)")
     }
 
     @ViewBuilder

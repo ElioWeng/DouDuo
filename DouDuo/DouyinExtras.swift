@@ -31,6 +31,8 @@ struct DYUser: Decodable, Equatable {
     let signature: String
     let secUid: String
     let uid: String
+    /// 抖音号（unique_id / short_id）；旧缓存解码时可缺省
+    var uniqueId: String? = nil
     let followers: Int
     let following: Int
     let likes: Int
@@ -693,7 +695,7 @@ extension DouyinBridge {
       return first(item);
     };
     const umap = u => u ? ({ name: u.nickname || '', avatar: first(u.avatar_larger) || first(u.avatar_thumb), signature: u.signature || '',
-      secUid: u.sec_uid || '', uid: u.uid ? String(u.uid) : '', followers: u.follower_count || u.mplatform_followers_count || 0, following: u.following_count || 0,
+      secUid: u.sec_uid || '', uid: u.uid ? String(u.uid) : '', uniqueId: u.unique_id || u.short_id || null, followers: u.follower_count || u.mplatform_followers_count || 0, following: u.following_count || 0,
       likes: u.total_favorited || 0, works: u.aweme_count || 0, ip: u.ip_location || null,
       cover: coverOf(u.cover_url) || coverOf(u.white_cover_url) }) : null;
     """#
@@ -2606,26 +2608,15 @@ struct DYMineScreen: View {
                 .frame(height: theme.messages.headerHeight)
                 .accessibilityIdentifier("douyin.mine.title")
             }
-            header.padding(16).ddGlassCard(cornerRadius: 26).padding(.horizontal, 16).padding(.bottom, 12)
-            if user != nil {
-                Button { showUpload = true } label: {
-                    Label("发布作品", systemImage: "plus.circle.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .tint(.pink)
-                .padding(.horizontal, 16).padding(.bottom, 10)
-                .accessibilityIdentifier("douyin.mine.upload")
-            }
-
+            topCapsuleRow
+            header.padding(.horizontal, 20).padding(.bottom, 12)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
                     ForEach(DYListKind.allCases) { k in
                         Button { kind = k } label: {
                             Text(k.title).font(.subheadline.weight(kind == k ? .bold : .medium))
                                 .foregroundStyle(Color.primary.opacity(kind == k ? 1 : 0.65))
-                                .padding(.horizontal, 18).padding(.vertical, 9)
+                                .padding(.horizontal, 16).padding(.vertical, 7)
                                 .ddGlassPill(selected: kind == k)
                         }
                         .buttonStyle(.plain)
@@ -2708,10 +2699,7 @@ struct DYMineScreen: View {
                 }
             }
         }
-        .background(alignment: .top) {
-            DYSelfProfileBackdrop(cover: user?.cover)
-        }
-        .background { DDGlassBackdrop() }
+        .background { DDGlassBackdrop(photoURL: user?.cover ?? user?.avatar) }
         .task {
             #if DEBUG
             // UI-only entry fixture: a real public work, never a fake account list.
@@ -3005,13 +2993,40 @@ struct DYMineScreen: View {
         }
     }
 
+    /// 参考图顶部一排小玻璃胶囊：账号管理 / 发布作品（都是现有真功能）
+    private var topCapsuleRow: some View {
+        HStack(spacing: 10) {
+            Button { showAccounts = true } label: {
+                Label("切换账号", systemImage: "person.2")
+                    .font(.caption.weight(.medium))
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .ddGlassPill()
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("douyin.mine.accounts.capsule")
+            Spacer(minLength: 0)
+            if user != nil {
+                Button { showUpload = true } label: {
+                    Label("发布作品", systemImage: "plus")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .ddGlassPill(selected: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("douyin.mine.upload.capsule")
+            }
+        }
+        .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 4)
+    }
+
     @ViewBuilder
     private var header: some View {
         if let u = user {
             DYUserHeader(user: u,
                          onFollowing: { relations = DYRelationsTarget(kind: .following, user: u) },
                          onFollowers: { relations = DYRelationsTarget(kind: .followers, user: u) },
-                         onAccounts: { showAccounts = true })
+                         onAccounts: { showAccounts = true },
+                         centeredGlass: true)
         } else if let e = userErr {
             VStack(spacing: 10) {
                 Text(e.contains("未登录") ? "还没登录抖音" : e).foregroundStyle(Color.primary.opacity(0.8)).font(.subheadline)
@@ -3092,7 +3107,65 @@ struct DYUserHeader: View {
     var onFollowers: (() -> Void)? = nil
     /// 自己的主页：名字旁加倒三角，点开账号管理（同官方 App）
     var onAccounts: (() -> Void)? = nil
+    /// 全玻璃结构（参考图）：头像居中大圆、昵称/抖音号/简介居中、数据进一条玻璃胶囊
+    var centeredGlass = false
     var body: some View {
+        if centeredGlass {
+            centeredBody
+        } else {
+            leadingBody
+        }
+    }
+
+    private var centeredBody: some View {
+        VStack(spacing: 8) {
+            CachedAsyncImage(url: user.avatar.flatMap(URL.init(string:))) { img in img.resizable().scaledToFill() }
+                placeholder: { Color.primary.opacity(0.1) }
+                .frame(width: 96, height: 96).clipShape(Circle())
+                .overlay(Circle().stroke(.white.opacity(0.35), lineWidth: 1))
+            if let onAccounts {
+                Button(action: onAccounts) {
+                    HStack(spacing: 6) {
+                        Text(user.name).font(.title3.weight(.bold)).foregroundStyle(Color.primary)
+                        Image(systemName: "arrowtriangle.down.fill")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundStyle(Color.primary.opacity(0.7))
+                            .frame(width: 20, height: 20)
+                            .background(Color.primary.opacity(0.1), in: Circle())
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(user.name)，切换账号")
+                .accessibilityIdentifier("douyin.mine.accounts")
+            } else {
+                Text(user.name).font(.title3.weight(.bold)).foregroundStyle(Color.primary)
+            }
+            if let dy = user.uniqueId, !dy.isEmpty {
+                Text("抖音号 \(dy)").font(.caption).foregroundStyle(Color.primary.opacity(0.65))
+            }
+            if !user.signature.isEmpty {
+                Text(user.signature).font(.footnote).foregroundStyle(Color.primary.opacity(0.8))
+                    .multilineTextAlignment(.center).lineLimit(3)
+            }
+            if let ip = user.ip, !ip.isEmpty {
+                Text(ip).font(.caption2).foregroundStyle(Color.primary.opacity(0.55))
+            }
+            HStack(spacing: 0) {
+                stat(user.likes, "获赞").frame(maxWidth: .infinity)
+                statTap(user.following, "关注", onFollowing, "douyin.header.following").frame(maxWidth: .infinity)
+                statTap(user.followers, "粉丝", onFollowers, "douyin.header.followers").frame(maxWidth: .infinity)
+                stat(user.works, "作品").frame(maxWidth: .infinity)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 12)
+            .ddGlassPill()
+            .ddGlassRainbowStroke()
+            .padding(.top, 4)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var leadingBody: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 14) {
                 CachedAsyncImage(url: user.avatar.flatMap(URL.init(string:))) { img in img.resizable().scaledToFill() }
@@ -3134,10 +3207,18 @@ struct DYUserHeader: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+    @ViewBuilder
     private func stat(_ n: Int, _ t: String) -> some View {
-        HStack(spacing: 4) {
-            Text(DYFormat.count(n)).font(.subheadline.weight(.bold)).foregroundStyle(Color.primary)
-            Text(t).font(.caption).foregroundStyle(Color.primary.opacity(0.6))
+        if centeredGlass {
+            VStack(spacing: 2) {
+                Text(DYFormat.count(n)).font(.subheadline.weight(.bold)).foregroundStyle(Color.primary)
+                Text(t).font(.caption2).foregroundStyle(Color.primary.opacity(0.65))
+            }
+        } else {
+            HStack(spacing: 4) {
+                Text(DYFormat.count(n)).font(.subheadline.weight(.bold)).foregroundStyle(Color.primary)
+                Text(t).font(.caption).foregroundStyle(Color.primary.opacity(0.6))
+            }
         }
     }
     @ViewBuilder
