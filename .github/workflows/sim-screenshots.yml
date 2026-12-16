@@ -102,7 +102,7 @@ jobs:
               -douduo_whatsnew_seen_v1 3.0.3 \
               -douyin_muted_v1 YES \
               -douyin_autoplay_v1 NO \
-              -douduo_dismissed_update_v1 9.9.9 \
+              -douduo_dismissed_update_v1 3.0.4 \
               -duoduomain_tab_v1 "$tab" || echo "::warning::launch 失败 tab=$tab"
             sleep 15
             xcrun simctl io "$UDID" screenshot "screenshots/$out" || true
