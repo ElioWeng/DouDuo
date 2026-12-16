@@ -96,14 +96,14 @@ jobs:
             local tab="$1" out="$2" mode="${3:-classic}"
             xcrun simctl terminate "$UDID" me.rrmm.douduo 2>/dev/null || true
             sleep 2
-            xcrun simctl launch --setenv OD_NOTICE_OFF=1 --setenv DOUDUO_GESTURE_GUIDE=0 "$UDID" me.rrmm.douduo \
+            SIMCTL_CHILD_OD_NOTICE_OFF=1 SIMCTL_CHILD_DOUDUO_GESTURE_GUIDE=0 xcrun simctl launch "$UDID" me.rrmm.douduo \
               -douyin_chrome_mode_v1 "$mode" \
               -douyin_gesture_guide_v1 YES \
               -douduo_whatsnew_seen_v1 3.0.3 \
               -douyin_muted_v1 YES \
               -douyin_autoplay_v1 NO \
               -douduo_dismissed_update_v1 9.9.9 \
-              -duoduomain_tab_v1 "$tab" || true
+              -duoduomain_tab_v1 "$tab" || echo "::warning::launch 失败 tab=$tab"
             sleep 15
             xcrun simctl io "$UDID" screenshot "screenshots/$out" || true
             ls -lh "screenshots/$out" || true
