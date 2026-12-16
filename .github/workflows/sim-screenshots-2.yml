@@ -91,7 +91,7 @@ jobs:
               -douyin_chrome_mode_v1 "$3" -douyin_gesture_guide_v1 YES \
               -douduo_whatsnew_seen_v1 3.0.3 -douyin_muted_v1 YES -douyin_autoplay_v1 NO \
               -douduo_dismissed_update_v1 3.0.4 -duoduomain_tab_v1 "$1" >>sim.log 2>&1 || true
-            sleep 2
+            sleep 12
             xcrun simctl io booted screenshot "screenshots/$2" >>sim.log 2>&1 || xcrun simctl io "$UDID" screenshot "screenshots/$2"
             ls -lh "screenshots/$2"
           }
