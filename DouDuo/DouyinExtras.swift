@@ -1192,6 +1192,8 @@ struct DYGrid: View {
     var selection: Binding<Set<String>>? = nil
     /// 搜索用：只有用户手指拖动过、且底部进入可视区才翻页（不在列表刚出来时自动拉下一页）
     var loadOnlyOnUserScroll = false
+    /// 页头（个人主页头像/数据/标签等）：放进同一个 ScrollView 跟网格一起滚
+    var scrollHeader: AnyView? = nil
     private let cols = [GridItem(.adaptive(minimum: 140), spacing: 2)]
     @State private var focusVisible = false
     @State private var userScrolled = false
@@ -1235,6 +1237,7 @@ struct DYGrid: View {
         GeometryReader { outer in
           ScrollViewReader { proxy in
             ScrollView {
+                if let scrollHeader { scrollHeader }
                 LazyVGrid(columns: cols, spacing: 2) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { i, a in
                         gridButton(i, a)
@@ -2597,84 +2600,91 @@ struct DYMineScreen: View {
         }
     }
 
-    private var content: some View {
+    /// 个人主页页头：跟作品网格同一个 ScrollView，整页一起滑
+    private var mineScrollHeader: some View {
         VStack(spacing: 0) {
-            if embedded {
-                // 跟信息页「消息」标题同字号、同高度、同位置
-                HStack {
-                    Text("我的").font(.title2.weight(.semibold))
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 20)
-                .frame(height: theme.messages.headerHeight)
-                .accessibilityIdentifier("douyin.mine.title")
+        if embedded {
+            // 跟信息页「消息」标题同字号、同高度、同位置
+            HStack {
+                Text("我的").font(.title2.weight(.semibold))
+                Spacer(minLength: 0)
             }
-            topCapsuleRow
-            header.padding(.horizontal, 20).padding(.bottom, 12)
+            .padding(.horizontal, 20)
+            .frame(height: theme.messages.headerHeight)
+            .accessibilityIdentifier("douyin.mine.title")
+        }
+        topCapsuleRow
+        header.padding(.horizontal, 20).padding(.bottom, 12)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                ForEach(DYListKind.allCases) { k in
+                    Button { kind = k } label: {
+                        Text(k.title).font(.subheadline.weight(kind == k ? .bold : .medium))
+                            .foregroundStyle(Color.primary.opacity(kind == k ? 1 : 0.65))
+                            .padding(.horizontal, 16).padding(.vertical, 7)
+                            .ddGlassPill(selected: kind == k)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("douyin.mine.\(k.rawValue)")
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 4)
+        }
+        .padding(.bottom, 6)
+
+        if kind == .collect && !managing {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(DYListKind.allCases) { k in
-                        Button { kind = k } label: {
-                            Text(k.title).font(.subheadline.weight(kind == k ? .bold : .medium))
-                                .foregroundStyle(Color.primary.opacity(kind == k ? 1 : 0.65))
-                                .padding(.horizontal, 16).padding(.vertical, 7)
-                                .ddGlassPill(selected: kind == k)
+                HStack(spacing: 8) {
+                    ForEach(DYCollectSub.allCases) { c in
+                        Button { collectSub = c } label: {
+                            Text(c.title).font(.caption.weight(collectSub == c ? .semibold : .regular))
+                                .padding(.horizontal, 14).padding(.vertical, 7)
+                                .ddGlassPill(selected: collectSub == c)
                         }
                         .buttonStyle(.plain)
-                        .accessibilityIdentifier("douyin.mine.\(k.rawValue)")
+                        .accessibilityIdentifier("douyin.mine.collect.\(c.rawValue)")
                     }
                 }
-                .padding(.horizontal, 16).padding(.vertical, 4)
+                .padding(.horizontal, 16)
             }
             .padding(.bottom, 6)
+        }
 
-            if kind == .collect && !managing {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(DYCollectSub.allCases) { c in
-                            Button { collectSub = c } label: {
-                                Text(c.title).font(.caption.weight(collectSub == c ? .semibold : .regular))
-                                    .padding(.horizontal, 14).padding(.vertical, 7)
-                                    .ddGlassPill(selected: collectSub == c)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("douyin.mine.collect.\(c.rawValue)")
-                        }
-                    }
-                    .padding(.horizontal, 16)
+        if (kind.supportsBatch && !(kind == .collect && collectSub != .video)) || kind == .history || manageMsg != nil {
+            HStack(spacing: 10) {
+                if let manageMsg {
+                    Text(manageMsg).font(.caption).foregroundStyle(.orange).lineLimit(2)
                 }
-                .padding(.bottom, 6)
-            }
-
-            if (kind.supportsBatch && !(kind == .collect && collectSub != .video)) || kind == .history || manageMsg != nil {
-                HStack(spacing: 10) {
-                    if let manageMsg {
-                        Text(manageMsg).font(.caption).foregroundStyle(.orange).lineLimit(2)
-                    }
-                    Spacer(minLength: 0)
-                    if kind.supportsBatch && !(kind == .collect && collectSub != .video) {
-                        if managing {
-                            Text("已选 \(picked.count)").font(.caption).foregroundStyle(.secondary)
-                            Button("全选") { picked = Set(models[kind]?.items.map(\.id) ?? []) }
-                                .font(.caption).accessibilityIdentifier("douyin.mine.batch.all")
-                            Button("完成") { managing = false; picked = [] }
-                                .font(.caption.weight(.semibold)).accessibilityIdentifier("douyin.mine.batch.done")
-                        } else {
-                            Button("管理", systemImage: "checklist") { managing = true; picked = []; manageMsg = nil }
-                                .font(.caption).accessibilityIdentifier("douyin.mine.batch")
-                        }
-                    }
-                    if kind == .history {
-                        Button(clearingHistory ? "清空中…" : "清空历史", systemImage: "trash") { confirmClearHistory = true }
-                            .font(.caption)
-                            .disabled(clearingHistory)
-                            .accessibilityIdentifier("douyin.mine.history.clear")
+                Spacer(minLength: 0)
+                if kind.supportsBatch && !(kind == .collect && collectSub != .video) {
+                    if managing {
+                        Text("已选 \(picked.count)").font(.caption).foregroundStyle(.secondary)
+                        Button("全选") { picked = Set(models[kind]?.items.map(\.id) ?? []) }
+                            .font(.caption).accessibilityIdentifier("douyin.mine.batch.all")
+                        Button("完成") { managing = false; picked = [] }
+                            .font(.caption.weight(.semibold)).accessibilityIdentifier("douyin.mine.batch.done")
+                    } else {
+                        Button("管理", systemImage: "checklist") { managing = true; picked = []; manageMsg = nil }
+                            .font(.caption).accessibilityIdentifier("douyin.mine.batch")
                     }
                 }
-                .padding(.horizontal, 16).padding(.bottom, 6)
+                if kind == .history {
+                    Button(clearingHistory ? "清空中…" : "清空历史", systemImage: "trash") { confirmClearHistory = true }
+                        .font(.caption)
+                        .disabled(clearingHistory)
+                        .accessibilityIdentifier("douyin.mine.history.clear")
+                }
             }
+            .padding(.horizontal, 16).padding(.bottom, 6)
+        }
 
+        }
+    }
+
+    private var content: some View {
+        VStack(spacing: 0) {
             if kind == .collect && collectSub != .video {
+                mineScrollHeader
                 Group {
                     switch collectSub {
                     case .folders: DYCollectsFoldersScreen(bridge: bridge, onAuthor: onAuthor, embedded: true)
@@ -2691,13 +2701,16 @@ struct DYMineScreen: View {
                            removeTitle: kind == .later ? "移出稍后再看" : nil,
                            onRemove: kind == .later ? { a in Task { await removeLater(a, from: m) } } : nil,
                            onRefresh: { await pullRefresh(m) },
-                           selection: managing && kind.supportsBatch ? $picked : nil) { i in
+                           selection: managing && kind.supportsBatch ? $picked : nil,
+                           scrollHeader: AnyView(mineScrollHeader)) { i in
                     open = DYListTarget(title: kind.title, items: m.items, start: i, model: m)
                 }
                 .id(kind)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if managing && kind.supportsBatch { batchBar(m) }
                 }
+            } else {
+                ScrollView { mineScrollHeader }
             }
         }
         .background { DDGlassBackdrop(photoURL: user?.cover ?? user?.avatar) }
@@ -3048,11 +3061,13 @@ private struct DYMineList: View {
     var onRemove: ((DYAweme) -> Void)? = nil
     var onRefresh: (() async -> Void)? = nil
     var selection: Binding<Set<String>>? = nil
+    var scrollHeader: AnyView? = nil
     let onOpen: (Int) -> Void
     var body: some View {
         DYGrid(items: model.items, hasMore: model.hasMore, loading: model.loading, error: model.error,
                onLoadMore: { Task { await model.loadMore() } }, onOpen: onOpen, showsPlayCount: showsPlayCount,
-               removeTitle: removeTitle, onRemove: onRemove, onRefresh: onRefresh, selection: selection)
+               removeTitle: removeTitle, onRemove: onRemove, onRefresh: onRefresh, selection: selection,
+               scrollHeader: scrollHeader)
     }
 }
 
