@@ -879,10 +879,9 @@ struct DYMessagesScreen: View {
                                     .axisBehavior(.verticalPreferred)
                                     .visibilityPriority(.high)
                             }
-                            ToolbarItem(placement: .bottomBar) { DYVerticalBarOnly { classicCategoryCapsule } }
-                                .sharedBackgroundVisibility(.hidden)
-                                .axisBehavior(.verticalPreferred)
-                                .visibilityPriority(.high)
+                            if navigation.isChat {
+                                ToolbarItem(placement: .primaryAction) { chatOptionsButton }
+                            }
                         }
                         if #unavailable(iOS 27.1) {
                             if !navigation.hasDetail && (!DDChromeMode.isClassic(chromeModeRaw) || onClose != nil) {
@@ -1146,55 +1145,20 @@ struct DYMessagesScreen: View {
     @ContentBuilder
     private var messageContent: some View {
         if #available(iOS 27.1, *) {
-            // 右侧栏跟视频页一样用 DYAdaptiveActionRail：读系统竖栏那一列的宽度，伸进去居中对齐，
-            // 内容区只让出栏本身占的宽度（不再被安全区 + 栏宽挤两次）。
-            // 横屏时系统竖栏会被放到左边（toolbarVerticalEdge =.leading）
-            if isClassicChrome {
+            // 全玻璃版：去掉旧右侧竖栏，消息/我的全宽，只留底部悬浮导航
+            ZStack {
                 messagePanes
-            } else {
-            DYAdaptiveActionRail { systemEdge in
-                GeometryReader { safe in
-                    // 全屏时一律放右边。分屏且系统竖栏在左（抖多在左半屏）时跟视频页一样进左边那一列
-                    // 否则左边那一列空着成黑边、侧栏挤在中间
-                    let edge: HorizontalEdge = systemEdge == .leading && DYWindowSplit.isSplit ? .leading : .trailing
-                    // 系统竖栏和侧栏同一边时，栏居中到那一列；不同边时离边 12
-                    let column = systemEdge == edge ? (edge == .leading ? safe.safeAreaInsets.leading : safe.safeAreaInsets.trailing) : 0
-                    // 跟视频页同一公式：有系统竖栏时栏居中在那一列（+光学微调）；没有时离边 12
-                    let outer = column > 0 ? max(0, (column - Self.railWidth) / 2 + theme.media.expandedRailOpticalInset) : 12
-                    // 内容区右侧要让出：栏宽 + 栏外留白 − 系统竖栏本身（那一列内容区本来就不占）
-                    let reserve = max(0, Self.railWidth + outer * 2 - column)
-                    // 概念：胶囊贴边（离边 6），内容区从屏幕物理右边算，只让出胶囊 + 边距，
-                    // 系统竖栏那一列也拿来用；摄像头挖孔 / 横屏刘海另算，取大的
-                    let concept = conceptNav != nil && chromeModeRaw == DDChromeMode.conceptRail.rawValue && edge == .trailing
-                    let conceptReserve = Self.conceptTrailingReserve(safe, column: column)
-                    ZStack(alignment: edge == .leading ? .leading : .trailing) {
-                        messagePanes
-                            .padding(edge == .leading ? .leading : .trailing, concept ? conceptReserve : reserve)
-                            .ignoresSafeArea(.container, edges: concept ? .trailing : [])
-                            .opacity(showingMine ? 0 : 1)
-                            .allowsHitTesting(!showingMine)
-                        if showingMine || mineMounted, let mineContent {
-                            // 外层整页忽略了顶部安全区；「我的」自带导航栏，内容要让开状态栏 + 导航栏，
-                            // 否则页头（含「去登录」）被导航栏盖住、点不到。
-                            mineContent
-                                .environment(\.dyMineVisible, showingMine)
-                                .environment(\.dyTrailingColumnClaimed, concept)
-                                .safeAreaPadding(.top, messageTopInset)
-                                // 概念：「我的」整页铺满到屏幕右边，导航胶囊直接浮在上面
-                                .padding(edge == .leading ? .leading : .trailing, concept ? 0 : reserve)
-                                .ignoresSafeArea(.container, edges: concept ? .trailing : [])
-                                .opacity(showingMine ? 1 : 0)
-                                .allowsHitTesting(showingMine)
-                                .accessibilityHidden(!showingMine)
-                                .onAppear { mineMounted = true }
-                        }
-                        messageRail
-                            .padding(.horizontal, outer)
-                            .frame(maxWidth: .infinity, alignment: edge == .leading ? .leading : .trailing)
-                            .ignoresSafeArea(edges: .horizontal)
-                    }
+                    .opacity(showingMine ? 0 : 1)
+                    .allowsHitTesting(!showingMine)
+                if showingMine || mineMounted, let mineContent {
+                    mineContent
+                        .environment(\.dyMineVisible, showingMine)
+                        .safeAreaPadding(.top, messageTopInset)
+                        .opacity(showingMine ? 1 : 0)
+                        .allowsHitTesting(showingMine)
+                        .accessibilityHidden(!showingMine)
+                        .onAppear { mineMounted = true }
                 }
-            }
             }
         } else {
             legacyMessageContent
@@ -1562,6 +1526,11 @@ struct DYMessagesScreen: View {
                     .opacity(navigation.hasDetail ? 1 : 0.001)
                     .allowsHitTesting(navigation.hasDetail)
                     .accessibilityHidden(!navigation.hasDetail)
+                if showingMine, let mineContent {
+                    mineContent
+                        .environment(\.dyMineVisible, true)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                }
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .onChange(of: geo.size, initial: true) { _, value in
