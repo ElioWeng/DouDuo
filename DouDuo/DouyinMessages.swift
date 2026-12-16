@@ -708,6 +708,8 @@ struct DYMessagesScreen: View {
     @AppStorage(DDChromeMode.key) private var chromeModeRaw = DDChromeMode.classic.rawValue
     let bridge: DouyinBridge
     var onClose: (() -> Void)? = nil
+    /// 底栏「朋友」：关掉消息页并切到关注流（不给就只关页）
+    var onFriendsClose: (() -> Void)? = nil
     /// 右侧栏底部「我的」：给了 mineContent 就在信息页里原地切换（不跳页）；只给 onMine 则交外层处理
     var onMine: (() -> Void)? = nil
     /// 「我的」页内容（简洁/极简模式：跟信息页融合，共用右侧栏，点返回回到信息）
@@ -909,11 +911,11 @@ struct DYMessagesScreen: View {
                     unread: 0,
                     overVideo: false,
                     onHome: { onClose?() },
-                    onFriends: { onClose?() },
+                    onFriends: { if let onFriendsClose { onFriendsClose() } else { onClose?() } },
                     onPlus: { showGlassUpload = true },
-                    onMessages: { showingMine = false },
+                    onMessages: { var tr = Transaction(); tr.disablesAnimations = true; withTransaction(tr) { showingMine = false } },
                     onMine: {
-                        if mineContent != nil { showingMine = true } else { onMine?() }
+                        if mineContent != nil { var tr = Transaction(); tr.disablesAnimations = true; withTransaction(tr) { showingMine = true } } else { onMine?() }
                     })
             }
         }

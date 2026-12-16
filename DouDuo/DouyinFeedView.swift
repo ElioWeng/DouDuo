@@ -2498,6 +2498,16 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
         }
     }
 
+    /// 切页不带上滑动画：直接切（底栏水滴滑动动画在底栏内部，不受影响）
+    private func presentMessages(mine: Bool) {
+        var tr = Transaction(); tr.disablesAnimations = true
+        withTransaction(tr) { messagesStartOnMine = mine; showMessages = true }
+    }
+    private func dismissMessages() {
+        var tr = Transaction(); tr.disablesAnimations = true
+        withTransaction(tr) { showMessages = false }
+    }
+
     /// 登录页 / 网页关掉后：重开签名页重新读登录态，再刷推荐，推荐流跟着账号走
     private func reloadAfterLogin() {
         DYLikeSyncCenter.shared.reset(reason: "reloadAfterLogin")
@@ -2511,14 +2521,14 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
         .overlay(alignment: .bottom) {
             if !commentsOpen, !immersiveOn, !(tab == .live && live.entered), authorTarget == nil, !showSearch {
                 DDGlassBottomBar(
-                    selected: tab == .follow ? .friends : .home,
+                    selected: showMessages ? (messagesStartOnMine ? .mine : .messages) : tab == .follow ? .friends : .home,
                     unread: noticeUnread,
                     overVideo: true,
                     onHome: { if tab != .recommend { tapChannel(.recommend, switchTab: selectTab) } },
                     onFriends: { if tab != .follow { tapChannel(.follow, switchTab: selectTab) } },
                     onPlus: { showGlassUpload = true },
-                    onMessages: { messagesStartOnMine = false; showMessages = true },
-                    onMine: { messagesStartOnMine = true; showMessages = true })
+                    onMessages: { presentMessages(mine: false) },
+                    onMine: { presentMessages(mine: true) })
             }
         }
         .sheet(isPresented: $showGlassUpload) { DYUploadScreen() }
@@ -2553,7 +2563,8 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
         .sheet(isPresented: $showAppLogin, onDismiss: { reloadAfterLogin() }) { DYAppLoginScreen() }
         .fullScreenCover(isPresented: $showMessages, onDismiss: { DDPlayback.shared.releaseCover(); messagesStartOnMine = false }) {
             // 信息 + 我的融合：点右侧栏「我的」在信息页里原地切换，返回键回到信息（不再跳到另一个全屏页）
-            DYMessagesScreen(bridge: bridge, onClose: { showMessages = false },
+            DYMessagesScreen(bridge: bridge, onClose: { dismissMessages() },
+                             onFriendsClose: { dismissMessages(); if tab != .follow { tapChannel(.follow, switchTab: selectTab) } },
                              mineContent: AnyView(DYMineScreen(bridge: bridge,
                                  onLogin: { reloadAfterLogin() },
                                  onAuthor: { a in showMessages = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { authorTarget = a.author } },
@@ -3027,8 +3038,8 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
             DYConceptNavCapsule(channel: tab, mineSelected: false, messagesSelected: false,
                                 unread: noticeUnread, immersive: DYImmersiveState.shared.on && tab != .live,
                                 onChannel: { tapChannel($0, switchTab: selectTab) },
-                                onMessages: { messagesStartOnMine = false; showMessages = true },
-                                onMine: { messagesStartOnMine = true; showMessages = true },
+                                onMessages: { presentMessages(mine: false) },
+                                onMine: { presentMessages(mine: true) },
                                 onImmersive: { withAnimation(.easeOut(duration: 0.2)) { DYImmersiveState.shared.on = false } },
                                 moreItems: conceptRailMoreItems, progressRing: tab != .live)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
@@ -3251,10 +3262,10 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                     minimalMenuRow("搜索", "magnifyingglass", id: "douyin.module.search") { openSearch() }
                     // 「我的」照旧进我的页（同一页的两个分栏）
                     minimalMenuRow("信息", "bubble.left.and.bubble.right", badge: noticeUnread > 0, id: "douyin.module.messages") {
-                        messagesStartOnMine = false; showMessages = true
+                        presentMessages(mine: false)
                     }
                     minimalMenuRow("我的", "person.crop.circle", id: "douyin.module.mine") {
-                        messagesStartOnMine = true; showMessages = true
+                        presentMessages(mine: true)
                     }
                 }
                 .padding(.vertical, 8)
@@ -4190,6 +4201,12 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
         .onReceive(DYLikeSyncCenter.shared.$lastChange) { feed.applyExternalLikeChange($0) }
     }
 
+    /// 切页不带上滑动画：直接切（底栏水滴滑动动画保留）
+    private func switchMainTab(_ target: DYMainTab) {
+        var tr = Transaction(); tr.disablesAnimations = true
+        withTransaction(tr) { mainTab = target }
+    }
+
     private var systemTabs: some View {
         TabView(selection: Binding(get: { mainTab }, set: { mainTab = $0 })) {
             Tab("我的", systemImage: "person.crop.circle", value: DYMainTab.mine) {
@@ -4275,16 +4292,16 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                     unread: noticeUnread,
                     overVideo: mainTab == .home,
                     onHome: {
-                        if mainTab != .home { mainTab = .home }
+                        if mainTab != .home { switchMainTab(.home) }
                         if tab != .recommend { tapChannel(.recommend) }
                     },
                     onFriends: {
-                        if mainTab != .home { mainTab = .home }
+                        if mainTab != .home { switchMainTab(.home) }
                         if tab != .follow { tapChannel(.follow) }
                     },
                     onPlus: { showGlassUpload = true },
-                    onMessages: { mainTab = .messages },
-                    onMine: { mainTab = .mine })
+                    onMessages: { switchMainTab(.messages) },
+                    onMine: { switchMainTab(.mine) })
             }
         }
         // Only the tab selector inherits this accent. Every tab restores the
