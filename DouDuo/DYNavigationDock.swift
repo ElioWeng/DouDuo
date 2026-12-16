@@ -569,7 +569,7 @@ struct DYClassicBottomBarHost<More: View>: View {
 /// 悬浮横条液态玻璃胶囊底栏：首页 / 朋友 / + / 消息 / 我。
 /// 离屏幕底部和两侧有边距，半透明玻璃，背景内容从下面透出来；消息带红色未读角标。
 struct DDGlassBottomBar: View {
-    enum Item { case home, friends, messages, mine }
+    enum Item: Int, CaseIterable { case home = 0, friends = 1, messages = 3, mine = 4 }
     let selected: Item
     let unread: Int
     /// 叠在视频上时用白字；消息/我的页跟随系统前景色
@@ -580,17 +580,64 @@ struct DDGlassBottomBar: View {
     let onMessages: () -> Void
     let onMine: () -> Void
 
+    /// 选中玻璃胶囊的槽位位置（0...4，2 是 +，胶囊永不停在 + 上，滑过时直接跨过）
+    @State private var capsuleSlot: Double = 0
+    @State private var dragging = false
+    @State private var dragMoved = false
+
     private var ink: Color { overVideo ? .white : Color.primary }
+    /// 胶囊当前最接近的标签（滑动中高亮随之变化，+ 不参与）
+    private var highlighted: Item {
+        Item.allCases.min(by: { abs(Double($0.rawValue) - capsuleSlot) < abs(Double($1.rawValue) - capsuleSlot) }) ?? selected
+    }
 
     var body: some View {
-        HStack(spacing: 0) {
-            item("首页", .home, action: onHome)
-            item("朋友", .friends, action: onFriends)
-            plusButton
-            item("消息", .messages, badge: unread, action: onMessages)
-            item("我", .mine, action: onMine)
+        GeometryReader { geo in
+            let slotW = geo.size.width / 5
+            ZStack(alignment: .leading) {
+                // 选中液态玻璃水滴：跟手滑动，松手弹性吸附
+                Capsule()
+                    .fill(.clear)
+                    .frame(width: max(slotW - 8, 44), height: 46)
+                    .ddGlassPill(selected: true)
+                    .overlay(Capsule().stroke(.white.opacity(overVideo ? 0.45 : 0.3), lineWidth: 0.5))
+                    .offset(x: capsuleSlot * slotW + 4)
+                    .scaleEffect(dragging ? 1.06 : 1)
+                HStack(spacing: 0) {
+                    label("首页", .home)
+                    label("朋友", .friends)
+                    plusLabel
+                    label("消息", .messages, badge: unread)
+                    label("我", .mine)
+                }
+            }
+            .frame(width: geo.size.width, height: 58)
+            .contentShape(Capsule())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { v in
+                        let slot = min(max(v.location.x / slotW - 0.5, 0), 4)
+                        if abs(v.translation.width) > 6 { dragMoved = true }
+                        if dragMoved {
+                            dragging = true
+                            // 跟手：胶囊中心贴手指，滑过 + 直接跨过去不停留
+                            capsuleSlot = slot
+                        }
+                    }
+                    .onEnded { v in
+                        defer { dragging = false; dragMoved = false }
+                        if !dragMoved {
+                            // 点按
+                            let tapped = Int(min(max(v.location.x / slotW, 0), 4.99))
+                            if tapped == 2 { onPlus(); return }
+                            select(Item(rawValue: tapped) ?? selected)
+                        } else {
+                            // 松手吸附到最近标签并切换
+                            select(highlighted)
+                        }
+                    }
+            )
         }
-        .padding(.horizontal, 10)
         .frame(height: 58)
         .ddGlassPill()
         .overlay(Capsule().stroke(.white.opacity(overVideo ? 0.38 : 0.22), lineWidth: 0.5))
@@ -599,47 +646,62 @@ struct DDGlassBottomBar: View {
         .padding(.bottom, 10)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("douyin.glassBottomBar")
-    }
-
-    private func item(_ title: String, _ target: Item, badge: Int = 0, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 16, weight: selected == target ? .bold : .regular))
-                .foregroundStyle(ink.opacity(selected == target ? 1 : 0.62))
-                .shadow(color: .black.opacity(overVideo ? 0.4 : 0), radius: 3, y: 1)
-                .overlay(alignment: .topTrailing) {
-                    if badge > 0 {
-                        Text(badge > 99 ? "99+" : String(badge))
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 5)
-                            .frame(minWidth: 17, minHeight: 17)
-                            .background(Capsule().fill(Color.pink))
-                            .fixedSize()
-                            .offset(x: 14, y: -9)
-                    }
+        .onAppear { capsuleSlot = Double(selected.rawValue) }
+        .onChange(of: selected) { _, new in
+            if !dragging {
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.72)) {
+                    capsuleSlot = Double(new.rawValue)
                 }
-                .frame(maxWidth: .infinity, minHeight: 58)
-                .contentShape(Rectangle())
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("douyin.glassTab.\(title)")
-        .accessibilityValue(selected == target ? "已选择" : "")
     }
 
-    private var plusButton: some View {
-        Button(action: onPlus) {
-            Image(systemName: "plus")
-                .font(.system(size: 17, weight: .bold))
-                .foregroundStyle(ink)
-                .frame(width: 42, height: 30)
-                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(ink.opacity(0.9), lineWidth: 1.8))
-                .frame(maxWidth: .infinity, minHeight: 58)
-                .contentShape(Rectangle())
+    private func select(_ item: Item) {
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.72)) {
+            capsuleSlot = Double(item.rawValue)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("发布作品")
-        .accessibilityIdentifier("douyin.glassTab.plus")
+        switch item {
+        case .home: onHome()
+        case .friends: onFriends()
+        case .messages: onMessages()
+        case .mine: onMine()
+        }
+    }
+
+    private func label(_ title: String, _ target: Item, badge: Int = 0) -> some View {
+        let active = highlighted == target
+        return Text(title)
+            .font(.system(size: 16, weight: active ? .bold : .regular))
+            .foregroundStyle(ink.opacity(active ? 1 : 0.62))
+            .shadow(color: .black.opacity(overVideo ? 0.4 : 0), radius: 3, y: 1)
+            .overlay(alignment: .topTrailing) {
+                if badge > 0 {
+                    Text(badge > 99 ? "99+" : String(badge))
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 5)
+                        .frame(minWidth: 17, minHeight: 17)
+                        .background(Capsule().fill(Color.pink))
+                        .fixedSize()
+                        .offset(x: 14, y: -9)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 58)
+            .contentShape(Rectangle())
+            .accessibilityIdentifier("douyin.glassTab.\(title)")
+            .accessibilityValue(selected == target ? "已选择" : "")
+    }
+
+    private var plusLabel: some View {
+        Image(systemName: "plus")
+            .font(.system(size: 17, weight: .bold))
+            .foregroundStyle(ink)
+            .frame(width: 42, height: 30)
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(ink.opacity(0.9), lineWidth: 1.8))
+            .frame(maxWidth: .infinity, minHeight: 58)
+            .contentShape(Rectangle())
+            .accessibilityLabel("发布作品")
+            .accessibilityIdentifier("douyin.glassTab.plus")
     }
 }
