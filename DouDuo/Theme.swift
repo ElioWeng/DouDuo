@@ -94,16 +94,16 @@ extension ShapeStyle where Self == Color {
 // MARK: - 液态玻璃圆按钮（iOS 26+ glassEffect；低版本回退 ultraThinMaterial 圆底）
 
 extension View {
-    /// 液态玻璃圆底：iOS 26+ 用 `.glassEffect(.regular.interactive(), in: .circle)`；
+    /// 液态玻璃圆底：iOS 26+ 用 `.glassEffect(.clear.interactive(), in: .circle)`；
     /// 传入 tint 表示选中态（点赞红 / 收藏黄），用 `.regular.tint(color.opacity(0.22)).interactive()`；
     /// iOS 26 以下回退 `.ultraThinMaterial` 圆底（选中态叠一层 22% 的 tint）。
     @ViewBuilder
     func ddGlassCircle(_ tint: Color? = nil) -> some View {
         if #available(iOS 26.0, *) {
             if let tint {
-                self.foregroundStyle(.primary).glassEffect(.regular.tint(tint.opacity(0.22)).interactive(), in: .circle)
+                self.foregroundStyle(.primary).glassEffect(.clear.tint(tint.opacity(0.14)).interactive(), in: .circle)
             } else {
-                self.foregroundStyle(.primary).glassEffect(.regular.interactive(), in: .circle)
+                self.foregroundStyle(.primary).glassEffect(.clear.interactive(), in: .circle)
             }
         } else {
             self
@@ -119,7 +119,7 @@ extension View {
     @ViewBuilder
     func ddGlassCapsule() -> some View {
         if #available(iOS 26.0, *) {
-            self.foregroundStyle(.primary).glassEffect(.regular.interactive(), in: .capsule)
+            self.foregroundStyle(.primary).glassEffect(.clear.interactive(), in: .capsule)
         } else {
             self.foregroundStyle(.primary).background(.ultraThinMaterial, in: Capsule())
         }
@@ -175,21 +175,22 @@ struct DDGlassBackdrop: View {
                 } placeholder: {
                     Color.clear
                 }
-                .blur(radius: 28)
+                .blur(radius: 16)
                 .scaleEffect(1.25)
-                .overlay(Color.black.opacity(scheme == .dark ? 0.42 : 0.18))
+                .overlay(Color.black.opacity(scheme == .dark ? 0.16 : 0.06))
             }
             LinearGradient(colors: scheme == .dark
                 ? [Color(red: 0.05, green: 0.05, blue: 0.10), Color(red: 0.10, green: 0.06, blue: 0.14), Color.black]
                 : [Color(red: 0.92, green: 0.94, blue: 1.0), Color(red: 0.98, green: 0.92, blue: 0.96), Color.white],
                 startPoint: .topLeading, endPoint: .bottomTrailing)
-            Circle().fill(Color.pink.opacity(scheme == .dark ? 0.35 : 0.25))
+                .opacity(photoURL == nil ? 1 : 0.28)
+            Circle().fill(Color.pink.opacity(scheme == .dark ? 0.22 : 0.16))
                 .frame(width: 340, height: 340).blur(radius: 90)
                 .offset(x: -130, y: -260)
-            Circle().fill(Color.cyan.opacity(scheme == .dark ? 0.30 : 0.22))
+            Circle().fill(Color.cyan.opacity(scheme == .dark ? 0.18 : 0.14))
                 .frame(width: 380, height: 380).blur(radius: 100)
                 .offset(x: 150, y: 60)
-            Circle().fill(Color.purple.opacity(scheme == .dark ? 0.32 : 0.20))
+            Circle().fill(Color.purple.opacity(scheme == .dark ? 0.20 : 0.13))
                 .frame(width: 320, height: 320).blur(radius: 95)
                 .offset(x: -90, y: 330)
         }
@@ -204,7 +205,8 @@ extension View {
     @ViewBuilder
     func ddGlassCard(cornerRadius: CGFloat = 22) -> some View {
         if #available(iOS 26.0, *) {
-            self.glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
+            self.glassEffect(.clear, in: .rect(cornerRadius: cornerRadius))
+                .overlay(RoundedRectangle(cornerRadius: cornerRadius).stroke(.white.opacity(0.28), lineWidth: 0.5))
         } else {
             self.background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: cornerRadius))
                 .overlay(RoundedRectangle(cornerRadius: cornerRadius).stroke(.white.opacity(0.18), lineWidth: 0.5))
@@ -216,12 +218,12 @@ extension View {
     func ddGlassPill(selected: Bool = false) -> some View {
         if #available(iOS 26.0, *) {
             if selected {
-                self.glassEffect(.regular.tint(Color.pink.opacity(0.35)).interactive(), in: .capsule)
+                self.glassEffect(.clear.tint(Color.pink.opacity(0.18)).interactive(), in: .capsule)
             } else {
-                self.glassEffect(.regular.interactive(), in: .capsule)
+                self.glassEffect(.clear.interactive(), in: .capsule)
             }
         } else {
-            self.background(selected ? Color.pink.opacity(0.28) : Color.clear, in: Capsule())
+            self.background(selected ? Color.pink.opacity(0.16) : Color.clear, in: Capsule())
                 .background(.ultraThinMaterial, in: Capsule())
         }
     }
@@ -234,7 +236,7 @@ extension View {
             Capsule().stroke(
                 LinearGradient(colors: [.pink.opacity(0.85), .purple.opacity(0.7), .cyan.opacity(0.85)],
                                startPoint: .leading, endPoint: .trailing),
-                lineWidth: 1.2)
+                lineWidth: 0.8)
         )
     }
 }
