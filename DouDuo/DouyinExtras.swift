@@ -1258,6 +1258,7 @@ struct DYGrid: View {
                 }
             }
             .coordinateSpace(name: "ddgrid")
+            .contentMargins(.bottom, DDGlassBarMetrics.reserve + 18, for: .scrollContent)
             .modifier(DYOptionalRefresh(action: onRefresh))
             .onPreferenceChange(DYBottomYKey.self) { y in
                 guard y < outer.size.height - 16 else { return }

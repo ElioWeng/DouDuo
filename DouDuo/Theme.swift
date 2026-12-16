@@ -162,6 +162,9 @@ extension EnvironmentValues {
 
 // MARK: - 全液态玻璃（fork 改造）：背景光晕 + 玻璃卡片 / 胶囊
 
+/// 悬浮底栏占位：栏高 58 + 底边距 10 + 间距，内容底部至少留这么多不被遮。
+enum DDGlassBarMetrics { static let reserve: CGFloat = 92 }
+
 /// 消息页 / 我的页的玻璃背景：照片壁纸全屏透出（自己的封面/头像放大模糊）；
 /// 没有照片时深色渐变底 + 彩色光晕。玻璃卡片叠上去有折射感。
 struct DDGlassBackdrop: View {
@@ -175,22 +178,22 @@ struct DDGlassBackdrop: View {
                 } placeholder: {
                     Color.clear
                 }
-                .blur(radius: 16)
+                .blur(radius: 10)
                 .scaleEffect(1.25)
-                .overlay(Color.black.opacity(scheme == .dark ? 0.16 : 0.06))
+                .overlay(Color.black.opacity(scheme == .dark ? 0.08 : 0.03))
             }
             LinearGradient(colors: scheme == .dark
                 ? [Color(red: 0.05, green: 0.05, blue: 0.10), Color(red: 0.10, green: 0.06, blue: 0.14), Color.black]
                 : [Color(red: 0.92, green: 0.94, blue: 1.0), Color(red: 0.98, green: 0.92, blue: 0.96), Color.white],
                 startPoint: .topLeading, endPoint: .bottomTrailing)
-                .opacity(photoURL == nil ? 1 : 0.28)
-            Circle().fill(Color.pink.opacity(scheme == .dark ? 0.22 : 0.16))
+                .opacity(photoURL == nil ? 0.55 : 0.12)
+            Circle().fill(Color.pink.opacity(scheme == .dark ? 0.14 : 0.10))
                 .frame(width: 340, height: 340).blur(radius: 90)
                 .offset(x: -130, y: -260)
-            Circle().fill(Color.cyan.opacity(scheme == .dark ? 0.18 : 0.14))
+            Circle().fill(Color.cyan.opacity(scheme == .dark ? 0.11 : 0.08))
                 .frame(width: 380, height: 380).blur(radius: 100)
                 .offset(x: 150, y: 60)
-            Circle().fill(Color.purple.opacity(scheme == .dark ? 0.20 : 0.13))
+            Circle().fill(Color.purple.opacity(scheme == .dark ? 0.12 : 0.08))
                 .frame(width: 320, height: 320).blur(radius: 95)
                 .offset(x: -90, y: 330)
         }
@@ -218,7 +221,7 @@ extension View {
     func ddGlassPill(selected: Bool = false) -> some View {
         if #available(iOS 26.0, *) {
             if selected {
-                self.glassEffect(.clear.tint(Color.pink.opacity(0.18)).interactive(), in: .capsule)
+                self.glassEffect(.clear.tint(Color.pink.opacity(0.10)).interactive(), in: .capsule)
             } else {
                 self.glassEffect(.clear.interactive(), in: .capsule)
             }

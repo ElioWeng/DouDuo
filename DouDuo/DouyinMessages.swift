@@ -2406,6 +2406,7 @@ struct DYMessagesScreen: View {
             .scrollContentBackground(.hidden)
             .scrollIndicators(.hidden)
             .accessibilityIdentifier("douyin.messages.list")
+            .contentMargins(.bottom, DDGlassBarMetrics.reserve + 18, for: .scrollContent)
             .transformAnchorPreference(key: DYMessageRowBoundsKey.self, value: .bounds) { bounds, viewport in
                 bounds["viewport"] = viewport
             }

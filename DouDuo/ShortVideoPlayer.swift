@@ -789,7 +789,7 @@ struct PlayerPage: View {
                     .accessibilityValue("\(Int(cur.isFinite ? cur : 0)) / \(Int(duration.isFinite ? duration : 0)) 秒")
                     .accessibilityIdentifier("douyin.progress")
                     .padding(chromeInsets)
-                    .padding(.bottom, DYDuoMetrics.mediaBottomPadding(bottomInset))
+                    .padding(.bottom, DYDuoMetrics.mediaBottomPadding(bottomInset) + DDGlassBarMetrics.reserve)
                 }
             }
         }

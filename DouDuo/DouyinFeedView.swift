@@ -4999,7 +4999,7 @@ struct DYUpstreamVideoPage: View {
                     }
                     .padding(.horizontal, chromeSidePadding)
                     // 简洁/极简没有底部进度条（进度画在入口外圈），底部不用再给它留 36pt（issue #4）
-                    .padding(.bottom, max(insets.bottom, 18) + (item.images.isEmpty ? 8 : 24))
+                    .padding(.bottom, max(insets.bottom, 18) + (item.images.isEmpty ? 8 : 24) + DDGlassBarMetrics.reserve)
                 }
                 // 长按加速时淡出按钮和信息，画面干净；不禁用点击区，手指按在按钮上也能继续加速。
                 .opacity(boost.boosting ? 0 : 1)
@@ -5019,7 +5019,7 @@ struct DYUpstreamVideoPage: View {
                         .padding(.bottom, actionsLift)
                 }
                 .padding(.horizontal, chromeSidePadding)
-                .padding(.bottom, max(insets.bottom, 18) + (item.images.isEmpty ? 36 : 24))
+                .padding(.bottom, max(insets.bottom, 18) + (item.images.isEmpty ? 36 : 24) + DDGlassBarMetrics.reserve)
                 .opacity(boost.boosting ? 0 : 1)
                 .animation(.easeOut(duration: 0.15), value: boost.boosting)
             }
