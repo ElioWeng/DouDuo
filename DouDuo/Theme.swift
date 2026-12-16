@@ -162,8 +162,8 @@ extension EnvironmentValues {
 
 // MARK: - 全液态玻璃（fork 改造）：背景光晕 + 玻璃卡片 / 胶囊
 
-/// 悬浮底栏占位：栏高 58 + 底边距 10 + 间距，内容底部至少留这么多不被遮。
-enum DDGlassBarMetrics { static let reserve: CGFloat = 92 }
+/// 悬浮底栏占位：栏高 64 + 底边距 10 + 间距，内容底部至少留这么多不被遮。
+enum DDGlassBarMetrics { static let reserve: CGFloat = 98 }
 
 /// 消息页 / 我的页的玻璃背景：照片壁纸全屏透出（自己的封面/头像放大模糊）；
 /// 没有照片时深色渐变底 + 彩色光晕。玻璃卡片叠上去有折射感。
