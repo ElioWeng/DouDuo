@@ -85,7 +85,7 @@ jobs:
           # 挑 iOS 27.1+ 运行时下的 iPhone（经典根视图要 27.1，消息/我的页签才切得过去）
           UDID=$(xcrun simctl list devices available | awk '
             /^-- iOS / { ver=$3 }
-            /^    iPhone/ && ver >= "27.1" && !found {
+            /^    iPhone (17|18)/ && ver >= "27.1" && !found {
               match($0, /\([0-9A-Fa-f-]{36}\)/); print substr($0, RSTART+1, 36); found=1
             }')
           if [ -z "$UDID" ]; then
