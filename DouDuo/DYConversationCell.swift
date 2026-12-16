@@ -43,10 +43,9 @@ struct DYConversationCell: View {
         .padding(.horizontal, compact ? 8 : 16)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, minHeight: 76)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(.separator).frame(height: 0.5)
-                .padding(.leading, compact ? 8 : 76).padding(.trailing, compact ? 8 : 16)
-        }
+        .ddGlassCard(cornerRadius: 20)
+        .padding(.horizontal, compact ? 6 : 12)
+        .padding(.vertical, 4)
         .contentShape(.rect)
     }
 

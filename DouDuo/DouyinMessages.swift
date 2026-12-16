@@ -856,11 +856,11 @@ struct DYMessagesScreen: View {
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .ignoresSafeArea(.all, edges: [.top, .bottom])
                             } else if !navigation.hasDetail {
-                                theme.messages.sidebarTint.ignoresSafeArea()
+                                DDGlassBackdrop()
                             } else {
                                 // 进了分类 / 聊天也要自己铺满底色：右侧栏那一列原来没人画，靠系统给全屏页垫的底，
                                 // 切后台再回来那层底会丢，露出下面的视频
-                                (navigation.isChat ? Color.ddMessageChatBackground : Color.ddBackground).ignoresSafeArea()
+                                DDGlassBackdrop()
                             }
                         }
                     }
@@ -1580,7 +1580,9 @@ struct DYMessagesScreen: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("douyin.conversation.row")
-                .listRowBackground(navigation.chatID == row.id ? theme.messages.selectedRow : row.isPinned == true ? theme.messages.pinnedRow : .clear)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets())
                 .accessibilityAddTraits(navigation.chatID == row.id ? .isSelected : [])
                 // 不再.disabled：点会话时整列表变「禁用」→ 所有行一起变暗，打开完再变亮。
                 // 防连点由 openConversation / 改会话流程开头的 guard 负责，视觉上不动列表。

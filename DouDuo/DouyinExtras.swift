@@ -2606,7 +2606,7 @@ struct DYMineScreen: View {
                 .frame(height: theme.messages.headerHeight)
                 .accessibilityIdentifier("douyin.mine.title")
             }
-            header.padding(.horizontal, 16).padding(.bottom, 12)
+            header.padding(16).ddGlassCard(cornerRadius: 26).padding(.horizontal, 16).padding(.bottom, 12)
             if user != nil {
                 Button { showUpload = true } label: {
                     Label("发布作品", systemImage: "plus.circle.fill")
@@ -2619,18 +2619,20 @@ struct DYMineScreen: View {
                 .accessibilityIdentifier("douyin.mine.upload")
             }
 
-            HStack(spacing: 22) {
-                ForEach(DYListKind.allCases) { k in
-                    Button { kind = k } label: {
-                        VStack(spacing: 5) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(DYListKind.allCases) { k in
+                        Button { kind = k } label: {
                             Text(k.title).font(.subheadline.weight(kind == k ? .bold : .medium))
-                                .foregroundStyle(Color.primary.opacity(kind == k ? 1 : 0.6))
-                            Capsule().fill(Color.primary).frame(width: 18, height: 2.5).opacity(kind == k ? 1 : 0)
+                                .foregroundStyle(Color.primary.opacity(kind == k ? 1 : 0.65))
+                                .padding(.horizontal, 18).padding(.vertical, 9)
+                                .ddGlassPill(selected: kind == k)
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("douyin.mine.\(k.rawValue)")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("douyin.mine.\(k.rawValue)")
                 }
+                .padding(.horizontal, 16).padding(.vertical, 4)
             }
             .padding(.bottom, 6)
 
@@ -2640,8 +2642,8 @@ struct DYMineScreen: View {
                         ForEach(DYCollectSub.allCases) { c in
                             Button { collectSub = c } label: {
                                 Text(c.title).font(.caption.weight(collectSub == c ? .semibold : .regular))
-                                    .padding(.horizontal, 12).padding(.vertical, 6)
-                                    .background(Capsule().fill(Color.primary.opacity(collectSub == c ? 0.16 : 0.06)))
+                                    .padding(.horizontal, 14).padding(.vertical, 7)
+                                    .ddGlassPill(selected: collectSub == c)
                             }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("douyin.mine.collect.\(c.rawValue)")
@@ -2709,7 +2711,7 @@ struct DYMineScreen: View {
         .background(alignment: .top) {
             DYSelfProfileBackdrop(cover: user?.cover)
         }
-        .background(Color.ddBackground.ignoresSafeArea())
+        .background { DDGlassBackdrop() }
         .task {
             #if DEBUG
             // UI-only entry fixture: a real public work, never a fake account list.

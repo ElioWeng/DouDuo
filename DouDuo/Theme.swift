@@ -159,3 +159,58 @@ extension EnvironmentValues {
     /// 系统铰链为 closed（合屏）。由根视图 DYHingeStateRoot 统一下发。
     @Entry var dyHingeClosed: Bool = false
 }
+
+// MARK: - 全液态玻璃（fork 改造）：背景光晕 + 玻璃卡片 / 胶囊
+
+/// 消息页 / 我的页的玻璃背景：深色渐变底 + 彩色光晕，玻璃卡片叠上去有折射感。
+struct DDGlassBackdrop: View {
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: scheme == .dark
+                ? [Color(red: 0.05, green: 0.05, blue: 0.10), Color(red: 0.10, green: 0.06, blue: 0.14), Color.black]
+                : [Color(red: 0.92, green: 0.94, blue: 1.0), Color(red: 0.98, green: 0.92, blue: 0.96), Color.white],
+                startPoint: .topLeading, endPoint: .bottomTrailing)
+            Circle().fill(Color.pink.opacity(scheme == .dark ? 0.35 : 0.25))
+                .frame(width: 340, height: 340).blur(radius: 90)
+                .offset(x: -130, y: -260)
+            Circle().fill(Color.cyan.opacity(scheme == .dark ? 0.30 : 0.22))
+                .frame(width: 380, height: 380).blur(radius: 100)
+                .offset(x: 150, y: 60)
+            Circle().fill(Color.purple.opacity(scheme == .dark ? 0.32 : 0.20))
+                .frame(width: 320, height: 320).blur(radius: 95)
+                .offset(x: -90, y: 330)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// 液态玻璃卡片：iOS 26+ 原生 glassEffect 圆角矩形，低版本回退 ultraThinMaterial。
+    @ViewBuilder
+    func ddGlassCard(cornerRadius: CGFloat = 22) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
+        } else {
+            self.background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: cornerRadius))
+                .overlay(RoundedRectangle(cornerRadius: cornerRadius).stroke(.white.opacity(0.18), lineWidth: 0.5))
+        }
+    }
+
+    /// 液态玻璃胶囊标签；selected 时带粉色 tint。
+    @ViewBuilder
+    func ddGlassPill(selected: Bool = false) -> some View {
+        if #available(iOS 26.0, *) {
+            if selected {
+                self.glassEffect(.regular.tint(Color.pink.opacity(0.35)).interactive(), in: .capsule)
+            } else {
+                self.glassEffect(.regular.interactive(), in: .capsule)
+            }
+        } else {
+            self.background(selected ? Color.pink.opacity(0.28) : Color.clear, in: Capsule())
+                .background(.ultraThinMaterial, in: Capsule())
+        }
+    }
+}
