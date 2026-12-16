@@ -93,11 +93,13 @@ jobs:
           xcrun simctl install "$UDID" "$APP"
 
           shot() {
-            local tab="$1" out="$2"
+            local tab="$1" out="$2" mode="${3:-classic}"
             xcrun simctl terminate "$UDID" me.rrmm.douduo 2>/dev/null || true
             sleep 2
-            xcrun simctl launch "$UDID" me.rrmm.douduo \
-              -douyin_chrome_mode_v1 classic \
+            xcrun simctl launch --setenv OD_NOTICE_OFF=1 --setenv DOUDUO_GESTURE_GUIDE=0 "$UDID" me.rrmm.douduo \
+              -douyin_chrome_mode_v1 "$mode" \
+              -douyin_gesture_guide_v1 YES \
+              -douduo_whatsnew_seen_v1 3.0.3 \
               -douyin_muted_v1 YES \
               -douyin_autoplay_v1 NO \
               -douduo_dismissed_update_v1 9.9.9 \
@@ -108,8 +110,8 @@ jobs:
           }
 
           shot "首页" sim-home.png
-          shot "消息" sim-messages.png
-          shot "我的" sim-profile.png
+          shot "消息" sim-messages.png duoClassic
+          shot "我的" sim-profile.png duoClassic
           ls -lh screenshots/
 
       - name: 上传截图
