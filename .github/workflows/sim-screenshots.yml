@@ -18,9 +18,7 @@ jobs:
         id: buildcache
         uses: actions/cache@v4
         with:
-          path: |
-            build/DerivedData
-            build/DouDuo.app
+          path: build/DouDuo.app
           key: sim-app-${{ runner.os }}-${{ hashFiles('**/*.swift', 'project.yml', 'scripts/fetch-vlckit.sh') }}
           restore-keys: |
             sim-app-${{ runner.os }}-
@@ -62,11 +60,11 @@ jobs:
             build > build.log 2>&1 || { grep -nE "(: error:|fatal error)" build.log | head -100; tail -100 build.log; exit 1; }
           APP=$(find build/DerivedData/Build/Products -maxdepth 2 -name 'DouDuo.app' | head -1)
           [ -n "$APP" ] || { echo "::error::找不到 DouDuo.app"; exit 1; }
-          rm -rf build/DouDuo.app && cp -R "$APP" build/DouDuo.app
+          rm -rf build/DouDuo.app && ditto "$APP" build/DouDuo.app
           ls -lh build/DouDuo.app | head
 
-      - name: 启动模拟器并截图（3分钟兜底）
-        timeout-minutes: 3
+      - name: 启动模拟器并截图（6分钟兜底，install 首装较慢）
+        timeout-minutes: 6
         run: |
           set -uo pipefail
           mkdir -p screenshots
