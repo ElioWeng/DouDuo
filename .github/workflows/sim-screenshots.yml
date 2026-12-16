@@ -116,7 +116,6 @@ jobs:
 
           shot "首页" sim-home.png
           shot "消息" sim-messages.png duoClassic
-          shot "我的" sim-profile.png duoClassic
           ls -lh screenshots/
 
       - name: 上传截图
