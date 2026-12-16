@@ -1,8 +1,5 @@
 name: Simulator screenshots
 
-# 在 GitHub 的 macOS runner 上用 iPhone 模拟器跑 App 并截图（未登录界面）。
-# 只截图，不改 App 功能代码；切页靠已有的启动参数 -duoduomain_tab_v1。
-
 on:
   workflow_dispatch:
 
@@ -13,27 +10,34 @@ concurrency:
 jobs:
   screenshots:
     runs-on: xcode-27
-    timeout-minutes: 90
-
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
-      - name: 选择 Xcode 并检查 iOS SDK
+      - name: 还原编译缓存（DerivedData + .app）
+        id: buildcache
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/DerivedData
+            build/DouDuo.app
+          key: sim-app-${{ runner.os }}-${{ hashFiles('**/*.swift', 'project.yml', 'scripts/fetch-vlckit.sh') }}
+          restore-keys: |
+            sim-app-${{ runner.os }}-
+
+      - name: 选择 Xcode
+        if: steps.buildcache.outputs.cache-hit != 'true'
         run: |
-          set -euo pipefail
-          CANDIDATE=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1 || true)
-          [ -n "$CANDIDATE" ] || { echo "::error::runner 上没有 Xcode"; exit 1; }
+          CANDIDATE=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
           sudo xcode-select -s "$CANDIDATE"
           xcodebuild -version
-          SDK=$(xcrun --sdk iphonesimulator --show-sdk-version)
-          echo "iphonesimulator SDK = $SDK"
 
       - name: 安装 XcodeGen
-        run: |
-          brew install xcodegen || brew upgrade xcodegen
-          xcodegen --version
+        if: steps.buildcache.outputs.cache-hit != 'true'
+        run: brew install xcodegen || brew upgrade xcodegen
 
-      - name: 还原 VLCKit（约 1GB，走缓存）
+      - name: 还原 VLCKit 缓存
+        if: steps.buildcache.outputs.cache-hit != 'true'
         id: vlckit
         uses: actions/cache@v4
         with:
@@ -41,97 +45,64 @@ jobs:
           key: vlckit-3.6.0-${{ runner.os }}-${{ runner.arch }}
 
       - name: 下载 VLCKit
-        if: steps.vlckit.outputs.cache-hit != 'true'
+        if: steps.buildcache.outputs.cache-hit != 'true' && steps.vlckit.outputs.cache-hit != 'true'
         run: sh scripts/fetch-vlckit.sh
 
-      - name: 生成工程
-        run: xcodegen generate
-
-      - name: 编译模拟器版（不签名）
+      - name: 编译模拟器版（缓存命中则跳过）
+        if: steps.buildcache.outputs.cache-hit != 'true'
         run: |
           set -o pipefail
+          xcodegen generate
           mkdir -p build screenshots
-          xcodebuild \
-            -project DouDuo.xcodeproj \
-            -scheme DouDuo \
-            -configuration Debug \
+          xcodebuild -project DouDuo.xcodeproj -scheme DouDuo -configuration Debug \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build/DerivedData \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGN_ENTITLEMENTS="" \
-            DEVELOPMENT_TEAM="" \
-            PROVISIONING_PROFILE_SPECIFIER="" \
-            build > build.log 2>&1 || {
-              echo "::error::编译失败"
-              grep -nE "(: error:|fatal error|Failed frontend|Stack dump|Segmentation|Assertion)" build.log | head -200 || true
-              tail -200 build.log
-              exit 1
-            }
-          tail -20 build.log
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" DEVELOPMENT_TEAM="" PROVISIONING_PROFILE_SPECIFIER="" \
+            build > build.log 2>&1 || { grep -nE "(: error:|fatal error)" build.log | head -100; tail -100 build.log; exit 1; }
           APP=$(find build/DerivedData/Build/Products -maxdepth 2 -name 'DouDuo.app' | head -1)
-          echo "APP=$APP"
           [ -n "$APP" ] || { echo "::error::找不到 DouDuo.app"; exit 1; }
-          echo "$APP" > build/app-path.txt
+          rm -rf build/DouDuo.app && cp -R "$APP" build/DouDuo.app
+          ls -lh build/DouDuo.app | head
 
-      - name: 启动模拟器并截图
+      - name: 启动模拟器并截图（3分钟兜底）
+        timeout-minutes: 3
         run: |
           set -uo pipefail
-          APP=$(cat build/app-path.txt)
-          echo "可用模拟器："
-          xcrun simctl list devices available | head -60
-          # 优先挑一台 iPhone（名字里带 iPhone 的第一台可用设备）
-          # 挑 iOS 27.1+ 运行时下的 iPhone（经典根视图要 27.1，消息/我的页签才切得过去）
+          mkdir -p screenshots
+          # 固定挑 iOS 27.1+ 的 iPhone 17/18 现成模拟器
           UDID=$(xcrun simctl list devices available | awk '
             /^-- iOS / { ver=$3 }
             /^    iPhone (17|18)/ && ver >= "27.1" && !found {
               match($0, /\([0-9A-Fa-f-]{36}\)/); print substr($0, RSTART+1, 36); found=1
             }')
-          if [ -z "$UDID" ]; then
-            UDID=$(xcrun simctl list devices available | grep -E '^\s+iPhone' | head -1 | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
-          fi
-          echo "UDID=$UDID"
-          [ -n "$UDID" ] || { echo "::error::没有可用的 iPhone 模拟器"; exit 1; }
-          xcrun simctl boot "$UDID" || true
-          xcrun simctl bootstatus "$UDID" -b || true
-          xcrun simctl install "$UDID" "$APP"
-
+          [ -n "$UDID" ] || UDID=$(xcrun simctl list devices available | grep -E '^\s+iPhone' | head -1 | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
+          echo "UDID=$UDID" | tee sim.log
+          xcrun simctl boot "$UDID" 2>>sim.log || true
+          xcrun simctl bootstatus "$UDID" -b >>sim.log 2>&1 || true
+          xcrun simctl install "$UDID" build/DouDuo.app >>sim.log 2>&1
           shot() {
-            local tab="$1" out="$2" mode="${3:-classic}"
             xcrun simctl terminate "$UDID" me.rrmm.douduo 2>/dev/null || true
-            sleep 2
             SIMCTL_CHILD_OD_NOTICE_OFF=1 SIMCTL_CHILD_DOUDUO_GESTURE_GUIDE=0 xcrun simctl launch "$UDID" me.rrmm.douduo \
-              -douyin_chrome_mode_v1 "$mode" \
-              -douyin_gesture_guide_v1 YES \
-              -douduo_whatsnew_seen_v1 3.0.3 \
-              -douyin_muted_v1 YES \
-              -douyin_autoplay_v1 NO \
-              -douduo_dismissed_update_v1 3.0.4 \
-              -duoduomain_tab_v1 "$tab" || echo "::warning::launch 失败 tab=$tab"
-            sleep 15
-            xcrun simctl io "$UDID" screenshot "screenshots/$out" || true
-            ls -lh "screenshots/$out" || true
+              -douyin_chrome_mode_v1 "$3" -douyin_gesture_guide_v1 YES \
+              -douduo_whatsnew_seen_v1 3.0.3 -douyin_muted_v1 YES -douyin_autoplay_v1 NO \
+              -douduo_dismissed_update_v1 3.0.4 -duoduomain_tab_v1 "$1" >>sim.log 2>&1 || true
+            sleep 2
+            xcrun simctl io booted screenshot "screenshots/$2" >>sim.log 2>&1 || xcrun simctl io "$UDID" screenshot "screenshots/$2"
+            ls -lh "screenshots/$2"
           }
-
-          shot "首页" sim-home.png
+          shot "首页" sim-home.png classic
           shot "消息" sim-messages.png duoClassic
           ls -lh screenshots/
 
-      - name: 上传截图
+      - name: 上传截图和日志
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: sim-screenshots-${{ github.run_number }}
-          path: screenshots/*.png
+          path: |
+            screenshots/*.png
+            sim.log
+            build.log
           if-no-files-found: warn
           retention-days: 14
-
-      - name: 上传编译日志
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: sim-build-log-${{ github.run_number }}
-          path: build.log
-          if-no-files-found: ignore
-          retention-days: 7
