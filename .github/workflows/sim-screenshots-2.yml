@@ -1,0 +1,106 @@
+name: Simulator screenshots 2
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: sim-screenshots2-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screenshots:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 还原编译缓存（DerivedData + .app）
+        id: buildcache
+        uses: actions/cache@v4
+        with:
+          path: build/DouDuo.app
+          key: sim-app-${{ runner.os }}-${{ hashFiles('**/*.swift', 'project.yml', 'scripts/fetch-vlckit.sh') }}
+          restore-keys: |
+            sim-app-${{ runner.os }}-
+
+      - name: 选择 Xcode
+        if: steps.buildcache.outputs.cache-hit != 'true'
+        run: |
+          CANDIDATE=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          sudo xcode-select -s "$CANDIDATE"
+          xcodebuild -version
+
+      - name: 安装 XcodeGen
+        if: steps.buildcache.outputs.cache-hit != 'true'
+        run: brew install xcodegen || brew upgrade xcodegen
+
+      - name: 还原 VLCKit 缓存
+        if: steps.buildcache.outputs.cache-hit != 'true'
+        id: vlckit
+        uses: actions/cache@v4
+        with:
+          path: Vendor/VLCKit/VLCKit-all.xcframework
+          key: vlckit-3.6.0-${{ runner.os }}-${{ runner.arch }}
+
+      - name: 下载 VLCKit
+        if: steps.buildcache.outputs.cache-hit != 'true' && steps.vlckit.outputs.cache-hit != 'true'
+        run: sh scripts/fetch-vlckit.sh
+
+      - name: 编译模拟器版（缓存命中则跳过）
+        if: steps.buildcache.outputs.cache-hit != 'true'
+        run: |
+          set -o pipefail
+          xcodegen generate
+          mkdir -p build screenshots
+          xcodebuild -project DouDuo.xcodeproj -scheme DouDuo -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" DEVELOPMENT_TEAM="" PROVISIONING_PROFILE_SPECIFIER="" \
+            build > build.log 2>&1 || { grep -nE "(: error:|fatal error)" build.log | head -100; tail -100 build.log; exit 1; }
+          APP=$(find build/DerivedData/Build/Products -maxdepth 2 -name 'DouDuo.app' | head -1)
+          [ -n "$APP" ] || { echo "::error::找不到 DouDuo.app"; exit 1; }
+          rm -rf build/DouDuo.app && ditto "$APP" build/DouDuo.app
+          ls -lh build/DouDuo.app | head
+
+      - name: 启动模拟器并截图（6分钟兜底，install 首装较慢）
+        timeout-minutes: 6
+        run: |
+          set -uo pipefail
+          mkdir -p screenshots
+          # 固定挑 iOS 27.1+ 的 iPhone 17/18 现成模拟器
+          UDID=$(xcrun simctl list devices available | awk '
+            /^-- iOS / { ver=$3 }
+            /^    iPhone (17|18)/ && ver >= "27.1" && !found {
+              match($0, /\([0-9A-Fa-f-]{36}\)/); print substr($0, RSTART+1, 36); found=1
+            }')
+          [ -n "$UDID" ] || UDID=$(xcrun simctl list devices available | grep -E '^\s+iPhone' | head -1 | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
+          echo "UDID=$UDID" | tee sim.log
+          xcrun simctl boot "$UDID" 2>>sim.log || true
+          xcrun simctl bootstatus "$UDID" -b >>sim.log 2>&1 || true
+          xcrun simctl install "$UDID" build/DouDuo.app >>sim.log 2>&1
+          shot() {
+            xcrun simctl terminate "$UDID" me.rrmm.douduo 2>/dev/null || true
+            SIMCTL_CHILD_OD_NOTICE_OFF=1 SIMCTL_CHILD_DOUDUO_GESTURE_GUIDE=0 xcrun simctl launch "$UDID" me.rrmm.douduo \
+              -douyin_chrome_mode_v1 "$3" -douyin_gesture_guide_v1 YES \
+              -douduo_whatsnew_seen_v1 3.0.3 -douyin_muted_v1 YES -douyin_autoplay_v1 NO \
+              -douduo_dismissed_update_v1 3.0.4 -duoduomain_tab_v1 "$1" >>sim.log 2>&1 || true
+            sleep 2
+            xcrun simctl io booted screenshot "screenshots/$2" >>sim.log 2>&1 || xcrun simctl io "$UDID" screenshot "screenshots/$2"
+            ls -lh "screenshots/$2"
+          }
+          shot "首页" sim-home.png classic
+          shot "消息" sim-messages.png duoClassic
+          ls -lh screenshots/
+
+      - name: 上传截图和日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sim-screenshots-${{ github.run_number }}
+          path: |
+            screenshots/*.png
+            sim.log
+            build.log
+          if-no-files-found: warn
+          retention-days: 14
