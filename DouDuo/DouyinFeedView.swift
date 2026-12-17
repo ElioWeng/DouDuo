@@ -2613,6 +2613,22 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
         // 启动查新版本 / 刚升级完显示一次本次更新内容
         .modifier(DDReleaseNotesModifier())
         .onReceive(DYLikeSyncCenter.shared.$lastChange) { feed.applyExternalLikeChange($0) }
+        // 点续火花提醒通知：切到消息页（冷启动时靠 pending 在出现时补切）
+        .onReceive(NotificationCenter.default.publisher(for: DYStreakReminder.openMessagesNotification)) { _ in
+            DYStreakReminder.consumePendingOpenMessages()
+            switchMainTab(.messages)
+        }
+        .onAppear {
+            if DYStreakReminder.consumePendingOpenMessages() { switchMainTab(.messages) }
+        }
+        // 点续火花提醒通知：打开消息页（冷启动时靠 pending 在出现时补开）
+        .onReceive(NotificationCenter.default.publisher(for: DYStreakReminder.openMessagesNotification)) { _ in
+            DYStreakReminder.consumePendingOpenMessages()
+            presentMessages(mine: false)
+        }
+        .onAppear {
+            if DYStreakReminder.consumePendingOpenMessages() { presentMessages(mine: false) }
+        }
     }
 
     @ViewBuilder

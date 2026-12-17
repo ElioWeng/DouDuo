@@ -32,6 +32,10 @@ struct DYSettingsScreen: View {
     @AppStorage(DYDanmakuStyle.fontSizeKey) private var danmakuFontSize = DYDanmakuStyle.defaultFontSize
     @AppStorage(DYDanmakuStyle.opacityKey) private var danmakuOpacity = DYDanmakuStyle.defaultOpacity
     @AppStorage(DYDMNotificationSettings.notifyKey) private var dmNotifications = true
+    @AppStorage(DYStreakReminder.enabledKey) private var streakReminder = false
+    @AppStorage(DYStreakReminder.hourKey) private var streakReminderHour = DYStreakReminder.defaultHour
+    @AppStorage(DYStreakReminder.minuteKey) private var streakReminderMinute = DYStreakReminder.defaultMinute
+    @State private var streakReminderDenied = false
     @AppStorage("douyin_wide_landscape_v1") private var landscapeOnly = false
     @AppStorage("douyin_portrait_mix_v1") private var portraitMix = false
     @AppStorage(DYVideoQuality.wifiKey) private var wifiQuality = DYVideoQuality.auto.rawValue
@@ -231,7 +235,25 @@ struct DYSettingsScreen: View {
                         }
                     }
                     .accessibilityIdentifier("settings.streak")
-                } header: { Text("私信") }
+                    DDSettingRow(icon: "bell.fill", tint: DDSettingTint.orange, title: "续火花提醒",
+                                 subtitle: "每天到点发本地通知，提醒你去续火花") {
+                        Toggle("续火花提醒", isOn: Binding(get: { streakReminder },
+                                                         set: { setStreakReminder($0) }))
+                            .labelsHidden().tint(Color(uiColor: .systemGreen))
+                            .accessibilityIdentifier("settings.streak.reminder")
+                    }
+                    if streakReminder {
+                        DDSettingRow(icon: "clock.fill", tint: DDSettingTint.orange, title: "提醒时间") {
+                            DatePicker("提醒时间", selection: streakReminderTime,
+                                       displayedComponents: .hourAndMinute)
+                                .labelsHidden()
+                                .accessibilityIdentifier("settings.streak.reminder.time")
+                        }
+                        .padding(.leading, 16)
+                    }
+                } header: { Text("私信") } footer: {
+                    Text("续火花提醒只发本地通知，不会自动发送消息；点通知打开消息页，自己发一条续上火花。")
+                }
 
                 Section {
                     NavigationLink {
@@ -308,7 +330,44 @@ struct DYSettingsScreen: View {
                 }
             }
             .task { await loadCacheSize() }
+            .alert("通知权限没开", isPresented: $streakReminderDenied) {
+                Button("知道了", role: .cancel) {}
+            } message: {
+                Text("续火花提醒需要通知权限。请到系统设置里给 DouDuo 打开通知，再回来开这个开关。")
+            }
         }
+    }
+
+    /// 续火花提醒开关：开时先要通知权限，拒绝就回退并提示；关时取消已排的通知
+    private func setStreakReminder(_ on: Bool) {
+        if on {
+            Task { @MainActor in
+                if await DYStreakReminder.requestAuthorization() {
+                    streakReminder = true
+                    DYStreakReminder.schedule()
+                } else {
+                    streakReminder = false
+                    streakReminderDenied = true
+                }
+            }
+        } else {
+            streakReminder = false
+            DYStreakReminder.cancel()
+        }
+    }
+
+    private var streakReminderTime: Binding<Date> {
+        Binding(
+            get: {
+                Calendar.current.date(bySettingHour: streakReminderHour,
+                                      minute: streakReminderMinute, second: 0, of: Date()) ?? Date()
+            },
+            set: { date in
+                let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+                streakReminderHour = c.hour ?? DYStreakReminder.defaultHour
+                streakReminderMinute = c.minute ?? DYStreakReminder.defaultMinute
+                DYStreakReminder.schedule()
+            })
     }
 
     /// 只算缓存（视频 + 离线 + 图片 + 网页数据），不含 App 本体

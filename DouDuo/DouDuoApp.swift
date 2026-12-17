@@ -31,6 +31,8 @@ final class DouDuoAppDelegate: NSObject, UIApplicationDelegate {
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         // 不让 VLC（推荐直播卡）在前台关掉音频会话，否则下一条短视频开播后会被系统停住
         DDAudioSessionGuard.install()
+        // 续火花提醒：挂本地通知代理，开着就按存的时间重排
+        DYStreakReminder.install()
         DDGPUProbe.startIfAsked()
         #if DEBUG
         enum DYVideoCacheProbe {

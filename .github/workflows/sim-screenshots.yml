@@ -97,6 +97,10 @@ jobs:
           }
           shot "首页" sim-home.png classic
           shot "消息" sim-messages.png duoClassic
+          xcrun simctl terminate "$UDID" me.rrmm.douduo 2>/dev/null || true
+          SIMCTL_CHILD_OD_NOTICE_OFF=1 SIMCTL_CHILD_DOUDUO_SETTINGS_PROBE=1 xcrun simctl launch "$UDID" me.rrmm.douduo >>sim.log 2>&1 || true
+          sleep 8
+          xcrun simctl io booted screenshot "screenshots/sim-settings.png" >>sim.log 2>&1 || xcrun simctl io "$UDID" screenshot "screenshots/sim-settings.png" || true
           ls -lh screenshots/
 
       - name: 上传截图和日志
