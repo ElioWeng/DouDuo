@@ -642,9 +642,7 @@ struct DDGlassBottomBar: View {
                 // 选中透镜：系统玻璃材质 + 渐变填充 + 边缘高光 + 顶部镜面反光，
                 // 跟手滑动时放大，松手弹簧吸附到最近标签
                 Capsule()
-                    .fill(LinearGradient(colors: [Color.black.opacity(overVideo ? 0.42 : 0.16),
-                                                  Color.black.opacity(overVideo ? 0.30 : 0.10)],
-                                         startPoint: .top, endPoint: .bottom))
+                    .fill(Color.white.opacity(0.04))
                     .frame(width: max(slotW - 10, 52), height: 54)
                     // 透镜不再叠 glassEffect/blur：玻璃套玻璃压在播放中的视频上每帧重模糊，是切页卡顿主因之一。
                     // 只留渐变+边缘高光+阴影，观感接近、成本低一个数量级。
@@ -694,25 +692,9 @@ struct DDGlassBottomBar: View {
             )
         }
         .frame(height: 64)
-        // 第十版：BarredEwe/LiquidGlass 在视频层上捕获不到背景，.once 静态捕获渲染成
-        // 不透明深色矩形（真机截图证实），弃用。换回系统材质：Telegram 式悬浮深色
-        // 半透明胶囊，透出视频，圆角外透明。
-        .background {
-            Capsule().fill(.ultraThinMaterial)
-                .overlay(Capsule().fill(Color.black.opacity(overVideo ? 0.28 : 0.06)))
-        }
-        .clipShape(Capsule())
-        .overlay(Capsule().stroke(lensEdge, lineWidth: 0.8))
-        .overlay(alignment: .top) {
-            Capsule()
-                .fill(LinearGradient(colors: [.white.opacity(0.35), .white.opacity(0)],
-                                     startPoint: .top, endPoint: .bottom))
-                .frame(height: 18)
-                .padding(.horizontal, 24)
-                .padding(.top, 2)
-                .allowsHitTesting(false)
-        }
-        .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
+        // 第十一版（Ma 定版）：底栏整条全透明，无背景，直接透出视频。
+        // BarredEwe/LiquidGlass 在视频层捕获失败成黑块（v9 真机证实），不用；
+        // 只有选中透镜和加号用纯透明+高光描边近似液态玻璃。
         .scaleEffect(pressing && !dragging ? 0.985 : 1)
         .animation(.spring(response: 0.32, dampingFraction: 0.55), value: pressing)
     }
@@ -728,10 +710,7 @@ struct DDGlassBottomBar: View {
                 .contentShape(Circle())
         }
         .buttonStyle(DDPressSpringStyle())
-        .background {
-            Circle().fill(.ultraThinMaterial)
-                .overlay(Circle().fill(Color.black.opacity(overVideo ? 0.28 : 0.06)))
-        }
+        .background { Circle().fill(Color.white.opacity(0.04)) }
         .clipShape(Circle())
         .overlay(alignment: .top) {
             Circle()
@@ -772,8 +751,8 @@ struct DDGlassBottomBar: View {
         }
         .scaleEffect(1 + 0.16 * proximity)
         .offset(y: -2 * proximity)
-        .foregroundStyle(active ? Color(red: 0.04, green: 0.52, blue: 1.0) : ink.opacity(0.92))
-        .shadow(color: .black.opacity(overVideo && !active ? 0.4 : 0), radius: 3, y: 1)
+        .foregroundStyle(active ? ink : ink.opacity(0.92))
+        .shadow(color: .black.opacity(overVideo ? 0.45 : 0), radius: 3, y: 1)
         .overlay(alignment: .topTrailing) {
             if badge > 0 {
                 Text(badge > 99 ? "99+" : String(badge))
