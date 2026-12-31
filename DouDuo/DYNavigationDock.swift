@@ -1,4 +1,5 @@
 import SwiftUI
+import LiquidGlass
 import UIKit
 
 /// Declaration order is also the system vertical tab bar's order.
@@ -694,7 +695,9 @@ struct DDGlassBottomBar: View {
             )
         }
         .frame(height: 64)
-        .ddGlassPill()
+        // BarredEwe/LiquidGlass Metal 真折射（Ma 指定）；updateMode .once 只捕获一次背景，
+        // 不用 continuous——它每帧 layer.render 整窗层级，切页必卡。代价：背景纹理静态。
+        .liquidGlassBackground(cornerRadius: 32, updateMode: .once)
         .overlay(Capsule().stroke(lensEdge, lineWidth: 0.8))
         .overlay(alignment: .top) {
             Capsule()
@@ -721,13 +724,7 @@ struct DDGlassBottomBar: View {
                 .contentShape(Circle())
         }
         .buttonStyle(DDPressSpringStyle())
-        .background {
-            if #available(iOS 26.0, *) {
-                Color.clear.glassEffect(.clear, in: .circle)
-            } else {
-                Circle().fill(.ultraThinMaterial)
-            }
-        }
+        .liquidGlassBackground(cornerRadius: 32, updateMode: .once)
         .overlay(alignment: .top) {
             Circle()
                 .fill(LinearGradient(colors: [.white.opacity(0.4), .white.opacity(0)],
