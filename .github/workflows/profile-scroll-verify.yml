@@ -22,7 +22,9 @@ jobs:
           xcodebuild -version
 
       - name: 安装 XcodeGen
-        run: brew install xcodegen || brew upgrade xcodegen
+        run: |
+          xcodebuild -downloadComponent MetalToolchain || true
+          brew install xcodegen || brew upgrade xcodegen
 
       - name: 还原 VLCKit 缓存
         id: vlckit
