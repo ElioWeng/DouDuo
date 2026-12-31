@@ -2124,6 +2124,9 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
     @State private var showMessages = false
+    /// 消息/我的页常驻：第一次打开后不销毁，之后切页只是显隐，不再 fullScreenCover 重建整页
+    /// （重建+滑动转场是切页卡顿/残影主因，Ma 2026-12-31 录屏反馈）
+    @State private var messagesMounted = false
     /// 从模块菜单「我的」打开信息页时直接停在「我的」
     @State private var messagesStartOnMine = false
     /// 信息页「已盖上」：比 showMessages 晚一点置位。
@@ -2402,7 +2405,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                 case "follow": tab = .follow
                 case "author": authorTarget = current?.author
                 case "comments": showComments = true
-                case "messages": showMessages = true
+                case "messages": messagesMounted = true; showMessages = true
                 case "login": web = DYWebTarget(url: URL(string: "https://www.douyin.com/?recommend=1")!)
                 case "qr": Task { await bridge.debugQRLogin() }
                 case "export": Task { await bridge.debugExportCookies() }
@@ -2501,7 +2504,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     /// 切页不带上滑动画：直接切（底栏水滴滑动动画在底栏内部，不受影响）
     private func presentMessages(mine: Bool) {
         var tr = Transaction(); tr.disablesAnimations = true
-        withTransaction(tr) { messagesStartOnMine = mine; showMessages = true }
+        withTransaction(tr) { messagesStartOnMine = mine; messagesMounted = true; showMessages = true }
     }
     private func dismissMessages() {
         var tr = Transaction(); tr.disablesAnimations = true
@@ -2519,7 +2522,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     var body: some View {
         loadedFeed
         .overlay(alignment: .bottom) {
-            if !commentsOpen, !immersiveOn, !(tab == .live && live.entered), authorTarget == nil, !showSearch {
+            if !commentsOpen, !immersiveOn, !(tab == .live && live.entered), authorTarget == nil, !showSearch, !showMessages {
                 DDGlassBottomBar(
                     selected: showMessages ? (messagesStartOnMine ? .mine : .messages) : tab == .follow ? .friends : .home,
                     unread: noticeUnread,
@@ -2561,8 +2564,8 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
             DouyinWebScreen(start: t.url)
         }
         .sheet(isPresented: $showAppLogin, onDismiss: { reloadAfterLogin() }) { DYAppLoginScreen() }
-        .fullScreenCover(isPresented: $showMessages, onDismiss: { DDPlayback.shared.releaseCover(); messagesStartOnMine = false }) {
-            // 信息 + 我的融合：点右侧栏「我的」在信息页里原地切换，返回键回到信息（不再跳到另一个全屏页）
+        .overlay {
+            if messagesMounted {
             DYMessagesScreen(bridge: bridge, onClose: { dismissMessages() },
                              onFriendsClose: { dismissMessages(); if tab != .follow { tapChannel(.follow, switchTab: selectTab) } },
                              mineContent: AnyView(DYMineScreen(bridge: bridge,
@@ -2570,13 +2573,16 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                                  onAuthor: { a in showMessages = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { authorTarget = a.author } },
                                  embedded: true)),
                              startsOnMine: messagesStartOnMine,
+                             isPresented: showMessages,
                              conceptNav: chromeMode == .conceptRail ? { mine, unread, setMine in AnyView(messagesNavDock(mine: mine, unread: unread, setMine: setMine)) } : nil,
                              onWeb: { u in
                 showMessages = false
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { web = DYWebTarget(url: u) }
             })
-            // 信息页盖着时外层视频必须停，切后台再回来也不许自己恢复
-            .onAppear { DDPlayback.shared.pauseAll(reason: .cover) }
+                .opacity(showMessages ? 1 : 0)
+                .allowsHitTesting(showMessages)
+                .accessibilityHidden(!showMessages)
+            }
         }
         .task { await pollNoticeUnread() }
         .task {
@@ -2584,7 +2590,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
             // 模拟器无触摸输入：DOUDUO_MSGTEST=1 → 起播后自动打开消息页
             if ProcessInfo.processInfo.environment["DOUDUO_MSGTEST"] == "1" {
                 try? await Task.sleep(for: .seconds(8))
-                showMessages = true
+                messagesMounted = true; showMessages = true
                 DYLiveModel.log("DDMSGTEST auto-open messages")
             }
             #endif
@@ -2600,16 +2606,15 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
             if open {
                 DYMessageOpenProbe.tapped()
                 DDPlayback.shared.pauseAll(reason: .cover)   // 立即停声，不等视频页退场
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(350))   // 弹出动画走完再让视频页退场
-                    if showMessages { messagesCovering = true }
-                }
+                messagesCovering = true   // 常驻 overlay 无转场动画，立即让视频页退场
             } else {
                 messagesCovering = false
+                DDPlayback.shared.releaseCover()
+                messagesStartOnMine = false
                 Task { await refreshNoticeUnread() }
             }
         }
-        .modifier(DYDMBannerModifier(messagesVisible: showMessages, openMessages: { showMessages = true }))
+        .modifier(DYDMBannerModifier(messagesVisible: showMessages, openMessages: { messagesMounted = true; showMessages = true }))
         // 启动查新版本 / 刚升级完显示一次本次更新内容
         .modifier(DDReleaseNotesModifier())
         .onReceive(DYLikeSyncCenter.shared.$lastChange) { feed.applyExternalLikeChange($0) }
@@ -2889,7 +2894,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                 .accessibilityValue(t == .recommend && refreshing ? "正在刷新" : tab == t ? "已选择" : "")
             }
             // 「信息」：带字的入口，跟 tab 同款字体；未读红点独立显示
-            Button { showMessages = true } label: {
+            Button { messagesMounted = true; showMessages = true } label: {
                 // 跟左边页签同一结构（文字 + 3pt 下划线位，这里不显示）：页签文字被下划线顶高了 3pt，
                 // 「信息」只有文字就会比「直播」低一截
                 VStack(spacing: 3) {

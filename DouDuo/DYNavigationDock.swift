@@ -646,16 +646,15 @@ struct DDGlassBottomBar: View {
                                                   .white.opacity(overVideo ? 0.18 : 0.28)],
                                          startPoint: .top, endPoint: .bottom))
                     .frame(width: max(slotW - 10, 52), height: 54)
-                    .ddGlassPill(selected: true)
+                    // 透镜不再叠 glassEffect/blur：玻璃套玻璃压在播放中的视频上每帧重模糊，是切页卡顿主因之一。
+                    // 只留渐变+边缘高光+阴影，观感接近、成本低一个数量级。
                     .overlay(alignment: .top) {
-                        // 镜面反光：透镜上半部一条柔和高光带
                         Capsule()
                             .fill(LinearGradient(colors: [.white.opacity(0.55), .white.opacity(0)],
                                                  startPoint: .top, endPoint: .bottom))
                             .frame(height: 22)
                             .padding(.horizontal, 10)
                             .padding(.top, 3)
-                            .blur(radius: 3)
                     }
                     .overlay(Capsule().stroke(lensEdge, lineWidth: 1))
                     .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
@@ -675,7 +674,7 @@ struct DDGlassBottomBar: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { v in
-                        pressing = true
+                        if !pressing { pressing = true }
                         let slot = min(max(v.location.x / slotW - 0.5, 0), 3)
                         if abs(v.translation.width) > 6 { dragMoved = true }
                         if dragMoved {
@@ -704,7 +703,6 @@ struct DDGlassBottomBar: View {
                 .frame(height: 18)
                 .padding(.horizontal, 24)
                 .padding(.top, 2)
-                .blur(radius: 4)
                 .allowsHitTesting(false)
         }
         .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
@@ -725,7 +723,7 @@ struct DDGlassBottomBar: View {
         .buttonStyle(DDPressSpringStyle())
         .background {
             if #available(iOS 26.0, *) {
-                Color.clear.glassEffect(.clear.interactive(), in: .circle)
+                Color.clear.glassEffect(.clear, in: .circle)
             } else {
                 Circle().fill(.ultraThinMaterial)
             }
@@ -737,7 +735,6 @@ struct DDGlassBottomBar: View {
                 .frame(height: 26)
                 .padding(.horizontal, 12)
                 .padding(.top, 3)
-                .blur(radius: 4)
                 .allowsHitTesting(false)
         }
         .overlay(Circle().stroke(lensEdge, lineWidth: 0.8))

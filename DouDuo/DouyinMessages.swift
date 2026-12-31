@@ -716,6 +716,8 @@ struct DYMessagesScreen: View {
     var mineContent: AnyView? = nil
     /// 打开时先显示哪一页：点「我的」进来就是「我的」，点「信息」进来就是信息
     var startsOnMine = false
+    /// 常驻 overlay 形态下当前是否可见：重新打开时按 startsOnMine 同步到消息/我的
+    var isPresented = true
     /// 概念简洁：右下角换成首页那根导航胶囊（推荐 / 直播 / 信息 / 我的 / 更多），参数 = 当前是否在「我的」、切信息/我的
     var conceptNav: ((Bool, Int, @escaping (Bool) -> Void) -> AnyView)? = nil
     @State private var showingMine = false
@@ -826,6 +828,9 @@ struct DYMessagesScreen: View {
                 messageContent
                     .onChange(of: safeGeometry.safeAreaInsets.top, initial: true) { _, value in messageTopInset = value }
                     .onAppear { if startsOnMine, mineContent != nil { showingMine = true } }
+                    .onChange(of: isPresented) { _, shown in
+                        if shown, mineContent != nil { showingMine = startsOnMine }
+                    }
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("douyin.messages.root")
                     .modifier(DYSystemTabBar(hidden: !sidebarVisible && navigation.hasDetail && !keepsSharedChatDock,

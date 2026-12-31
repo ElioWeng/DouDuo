@@ -119,7 +119,7 @@ extension View {
     @ViewBuilder
     func ddGlassCapsule() -> some View {
         if #available(iOS 26.0, *) {
-            self.foregroundStyle(.primary).glassEffect(.clear.interactive(), in: .capsule)
+            self.foregroundStyle(.primary).glassEffect(.clear, in: .capsule)
         } else {
             self.foregroundStyle(.primary).background(.ultraThinMaterial, in: Capsule())
         }
@@ -187,14 +187,15 @@ struct DDGlassBackdrop: View {
                 : [Color(red: 0.92, green: 0.94, blue: 1.0), Color(red: 0.98, green: 0.92, blue: 0.96), Color.white],
                 startPoint: .topLeading, endPoint: .bottomTrailing)
                 .opacity(photoURL == nil ? 0.55 : 0.12)
-            Circle().fill(Color.pink.opacity(scheme == .dark ? 0.14 : 0.10))
-                .frame(width: 340, height: 340).blur(radius: 90)
+            // 光晕用径向渐变代替大半径 blur：blur 全屏离屏渲染是切页/滚动卡顿来源，渐变观感等价
+            Circle().fill(RadialGradient(colors: [Color.pink.opacity(scheme == .dark ? 0.14 : 0.10), .clear], center: .center, startRadius: 0, endRadius: 170))
+                .frame(width: 340, height: 340)
                 .offset(x: -130, y: -260)
-            Circle().fill(Color.cyan.opacity(scheme == .dark ? 0.11 : 0.08))
-                .frame(width: 380, height: 380).blur(radius: 100)
+            Circle().fill(RadialGradient(colors: [Color.cyan.opacity(scheme == .dark ? 0.11 : 0.08), .clear], center: .center, startRadius: 0, endRadius: 190))
+                .frame(width: 380, height: 380)
                 .offset(x: 150, y: 60)
-            Circle().fill(Color.purple.opacity(scheme == .dark ? 0.12 : 0.08))
-                .frame(width: 320, height: 320).blur(radius: 95)
+            Circle().fill(RadialGradient(colors: [Color.purple.opacity(scheme == .dark ? 0.12 : 0.08), .clear], center: .center, startRadius: 0, endRadius: 160))
+                .frame(width: 320, height: 320)
                 .offset(x: -90, y: 330)
         }
         .ignoresSafeArea()
@@ -221,9 +222,9 @@ extension View {
     func ddGlassPill(selected: Bool = false) -> some View {
         if #available(iOS 26.0, *) {
             if selected {
-                self.glassEffect(.clear.tint(Color.pink.opacity(0.10)).interactive(), in: .capsule)
+                self.glassEffect(.clear.tint(Color.pink.opacity(0.10)), in: .capsule)
             } else {
-                self.glassEffect(.clear.interactive(), in: .capsule)
+                self.glassEffect(.clear, in: .capsule)
             }
         } else {
             self.background(selected ? Color.pink.opacity(0.16) : Color.clear, in: Capsule())

@@ -1304,7 +1304,7 @@ struct DYGrid: View {
         Color.black.opacity(0.4)
             .aspectRatio(3/4, contentMode: .fit)
             .overlay {
-                CachedAsyncImage(url: a.cover.flatMap(URL.init(string:))) { img in img.resizable().scaledToFill() }
+                CachedAsyncImage(url: a.cover.flatMap(URL.init(string:)), thumbnailMaxPixel: 420) { img in img.resizable().scaledToFill() }
                     placeholder: { Color.white.opacity(0.06) }
             }
             .clipped()
