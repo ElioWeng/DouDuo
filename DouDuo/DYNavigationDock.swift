@@ -566,9 +566,20 @@ struct DYClassicBottomBarHost<More: View>: View {
 
 // MARK: - 全玻璃悬浮底栏（fork 改造，参考图结构）
 
-/// 悬浮液态玻璃底栏（第六版参考图）：左边玻璃胶囊四项 首页/朋友/消息/我
-/// （图标在上文字在下，选中项浅色玻璃水滴椭圆），右边单独圆形玻璃 + 按钮。
-/// 非常透明 clear 玻璃 + 细高光边，背景视频透出来；消息带红色未读角标。
+/// 按压弹簧回弹：按下缩小、松手弹回（透镜感的一部分）
+private struct DDPressSpringStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.88 : 1)
+            .animation(.spring(response: 0.32, dampingFraction: 0.55), value: configuration.isPressed)
+    }
+}
+
+/// 悬浮液态玻璃底栏（第八版透镜定版）：左边玻璃胶囊四项 首页/朋友/消息/我，
+/// 选中项是透镜水滴——iOS 系统 glassEffect 材质 + 边缘高光 + 顶部镜面反光近似
+/// 透镜感（真折射做不到，不声称真折射）；透镜跟手滑动、松手弹簧吸附，
+/// 图标随透镜靠近放大；右边单独圆形玻璃 + 按钮，按压弹簧回弹。
+/// 背景视频透出来；消息带红色未读角标。
 struct DDGlassBottomBar: View {
     enum Item: Int, CaseIterable { case home = 0, friends = 1, messages = 2, mine = 3 }
     let selected: Item
@@ -581,10 +592,14 @@ struct DDGlassBottomBar: View {
     let onMessages: () -> Void
     let onMine: () -> Void
 
-    /// 选中水滴在胶囊内的槽位（0...3，+ 在胶囊外不参与选中）
+    /// 选中透镜在胶囊内的槽位（0...3，+ 在胶囊外不参与选中）
     @State private var capsuleSlot: Double = 0
     @State private var dragging = false
     @State private var dragMoved = false
+    @State private var pressing = false
+
+    /// 透镜吸附弹簧：带一点过冲的回弹
+    private var lensSpring: Animation { .spring(response: 0.38, dampingFraction: 0.68) }
 
     private var ink: Color { overVideo ? .white : Color.primary }
     /// 水滴当前最接近的标签（滑动中高亮随之变化）
@@ -604,26 +619,50 @@ struct DDGlassBottomBar: View {
         .onAppear { capsuleSlot = Double(selected.rawValue) }
         .onChange(of: selected) { _, new in
             if !dragging {
-                withAnimation(.spring(response: 0.42, dampingFraction: 0.72)) {
+                withAnimation(lensSpring) {
                     capsuleSlot = Double(new.rawValue)
                 }
             }
         }
     }
 
-    /// 左边四项玻璃胶囊：滑动选择在这里面
+    /// 透镜边缘高光：左上最亮、右下渐暗，近似玻璃透镜的边缘折光（非真折射）
+    private var lensEdge: LinearGradient {
+        LinearGradient(colors: [.white.opacity(overVideo ? 0.95 : 0.8),
+                                .white.opacity(0.25),
+                                .white.opacity(overVideo ? 0.55 : 0.35)],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    /// 左边四项玻璃胶囊：透镜滑动选择在这里面
     private var capsuleBar: some View {
         GeometryReader { geo in
             let slotW = geo.size.width / 4
             ZStack(alignment: .leading) {
-                // 选中浅色玻璃水滴椭圆：跟手滑动，松手弹性吸附
+                // 选中透镜：系统玻璃材质 + 渐变填充 + 边缘高光 + 顶部镜面反光，
+                // 跟手滑动时放大，松手弹簧吸附到最近标签
                 Capsule()
-                    .fill(.white.opacity(overVideo ? 0.32 : 0.45))
+                    .fill(LinearGradient(colors: [.white.opacity(overVideo ? 0.42 : 0.55),
+                                                  .white.opacity(overVideo ? 0.18 : 0.28)],
+                                         startPoint: .top, endPoint: .bottom))
                     .frame(width: max(slotW - 10, 52), height: 54)
                     .ddGlassPill(selected: true)
-                    .overlay(Capsule().stroke(.white.opacity(overVideo ? 0.55 : 0.4), lineWidth: 0.5))
+                    .overlay(alignment: .top) {
+                        // 镜面反光：透镜上半部一条柔和高光带
+                        Capsule()
+                            .fill(LinearGradient(colors: [.white.opacity(0.55), .white.opacity(0)],
+                                                 startPoint: .top, endPoint: .bottom))
+                            .frame(height: 22)
+                            .padding(.horizontal, 10)
+                            .padding(.top, 3)
+                            .blur(radius: 3)
+                    }
+                    .overlay(Capsule().stroke(lensEdge, lineWidth: 1))
+                    .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
                     .offset(x: capsuleSlot * slotW + 5)
-                    .scaleEffect(dragging ? 1.05 : 1)
+                    .scaleEffect(dragging ? 1.08 : (pressing ? 0.96 : 1))
+                    .animation(.spring(response: 0.32, dampingFraction: 0.55), value: dragging)
+                    .animation(.spring(response: 0.32, dampingFraction: 0.55), value: pressing)
                 HStack(spacing: 0) {
                     label("首页", "house", .home)
                     label("朋友", "person.2", .friends)
@@ -636,6 +675,7 @@ struct DDGlassBottomBar: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { v in
+                        pressing = true
                         let slot = min(max(v.location.x / slotW - 0.5, 0), 3)
                         if abs(v.translation.width) > 6 { dragMoved = true }
                         if dragMoved {
@@ -644,7 +684,7 @@ struct DDGlassBottomBar: View {
                         }
                     }
                     .onEnded { v in
-                        defer { dragging = false; dragMoved = false }
+                        defer { dragging = false; dragMoved = false; pressing = false }
                         if !dragMoved {
                             let tapped = Int(min(max(v.location.x / slotW, 0), 3.99))
                             select(Item(rawValue: tapped) ?? selected)
@@ -656,8 +696,20 @@ struct DDGlassBottomBar: View {
         }
         .frame(height: 64)
         .ddGlassPill()
-        .overlay(Capsule().stroke(.white.opacity(overVideo ? 0.38 : 0.22), lineWidth: 0.5))
+        .overlay(Capsule().stroke(lensEdge, lineWidth: 0.8))
+        .overlay(alignment: .top) {
+            Capsule()
+                .fill(LinearGradient(colors: [.white.opacity(0.35), .white.opacity(0)],
+                                     startPoint: .top, endPoint: .bottom))
+                .frame(height: 18)
+                .padding(.horizontal, 24)
+                .padding(.top, 2)
+                .blur(radius: 4)
+                .allowsHitTesting(false)
+        }
         .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
+        .scaleEffect(pressing && !dragging ? 0.985 : 1)
+        .animation(.spring(response: 0.32, dampingFraction: 0.55), value: pressing)
     }
 
     /// 右边单独圆形玻璃 + 按钮
@@ -670,7 +722,7 @@ struct DDGlassBottomBar: View {
                 .frame(width: 64, height: 64)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DDPressSpringStyle())
         .background {
             if #available(iOS 26.0, *) {
                 Color.clear.glassEffect(.clear.interactive(), in: .circle)
@@ -678,14 +730,24 @@ struct DDGlassBottomBar: View {
                 Circle().fill(.ultraThinMaterial)
             }
         }
-        .overlay(Circle().stroke(.white.opacity(overVideo ? 0.38 : 0.22), lineWidth: 0.5))
+        .overlay(alignment: .top) {
+            Circle()
+                .fill(LinearGradient(colors: [.white.opacity(0.4), .white.opacity(0)],
+                                     startPoint: .top, endPoint: .bottom))
+                .frame(height: 26)
+                .padding(.horizontal, 12)
+                .padding(.top, 3)
+                .blur(radius: 4)
+                .allowsHitTesting(false)
+        }
+        .overlay(Circle().stroke(lensEdge, lineWidth: 0.8))
         .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
         .accessibilityLabel("发布作品")
         .accessibilityIdentifier("douyin.glassTab.plus")
     }
 
     private func select(_ item: Item) {
-        withAnimation(.spring(response: 0.42, dampingFraction: 0.72)) {
+        withAnimation(lensSpring) {
             capsuleSlot = Double(item.rawValue)
         }
         switch item {
@@ -698,12 +760,16 @@ struct DDGlassBottomBar: View {
 
     private func label(_ title: String, _ symbol: String, _ target: Item, badge: Int = 0) -> some View {
         let active = highlighted == target
+        // 透镜放大：透镜越靠近这个标签，图标文字越大、略上浮
+        let proximity = 1 - min(abs(capsuleSlot - Double(target.rawValue)), 1)
         return VStack(spacing: 2) {
             Image(systemName: active ? symbol + ".fill" : symbol)
                 .font(.system(size: 21, weight: active ? .semibold : .regular))
             Text(title)
                 .font(.system(size: 11, weight: active ? .bold : .regular))
         }
+        .scaleEffect(1 + 0.16 * proximity)
+        .offset(y: -2 * proximity)
         .foregroundStyle(active ? (overVideo ? Color.black.opacity(0.85) : ink) : ink.opacity(0.85))
         .shadow(color: .black.opacity(overVideo && !active ? 0.4 : 0), radius: 3, y: 1)
         .overlay(alignment: .topTrailing) {
