@@ -1,5 +1,4 @@
 import SwiftUI
-import LiquidGlass
 import UIKit
 
 /// Declaration order is also the system vertical tab bar's order.
@@ -643,15 +642,15 @@ struct DDGlassBottomBar: View {
                 // 选中透镜：系统玻璃材质 + 渐变填充 + 边缘高光 + 顶部镜面反光，
                 // 跟手滑动时放大，松手弹簧吸附到最近标签
                 Capsule()
-                    .fill(LinearGradient(colors: [.white.opacity(overVideo ? 0.42 : 0.55),
-                                                  .white.opacity(overVideo ? 0.18 : 0.28)],
+                    .fill(LinearGradient(colors: [Color.black.opacity(overVideo ? 0.42 : 0.16),
+                                                  Color.black.opacity(overVideo ? 0.30 : 0.10)],
                                          startPoint: .top, endPoint: .bottom))
                     .frame(width: max(slotW - 10, 52), height: 54)
                     // 透镜不再叠 glassEffect/blur：玻璃套玻璃压在播放中的视频上每帧重模糊，是切页卡顿主因之一。
                     // 只留渐变+边缘高光+阴影，观感接近、成本低一个数量级。
                     .overlay(alignment: .top) {
                         Capsule()
-                            .fill(LinearGradient(colors: [.white.opacity(0.55), .white.opacity(0)],
+                            .fill(LinearGradient(colors: [.white.opacity(0.28), .white.opacity(0)],
                                                  startPoint: .top, endPoint: .bottom))
                             .frame(height: 22)
                             .padding(.horizontal, 10)
@@ -695,9 +694,14 @@ struct DDGlassBottomBar: View {
             )
         }
         .frame(height: 64)
-        // BarredEwe/LiquidGlass Metal 真折射（Ma 指定）；updateMode .once 只捕获一次背景，
-        // 不用 continuous——它每帧 layer.render 整窗层级，切页必卡。代价：背景纹理静态。
-        .liquidGlassBackground(cornerRadius: 32, updateMode: .once)
+        // 第十版：BarredEwe/LiquidGlass 在视频层上捕获不到背景，.once 静态捕获渲染成
+        // 不透明深色矩形（真机截图证实），弃用。换回系统材质：Telegram 式悬浮深色
+        // 半透明胶囊，透出视频，圆角外透明。
+        .background {
+            Capsule().fill(.ultraThinMaterial)
+                .overlay(Capsule().fill(Color.black.opacity(overVideo ? 0.28 : 0.06)))
+        }
+        .clipShape(Capsule())
         .overlay(Capsule().stroke(lensEdge, lineWidth: 0.8))
         .overlay(alignment: .top) {
             Capsule()
@@ -724,7 +728,11 @@ struct DDGlassBottomBar: View {
                 .contentShape(Circle())
         }
         .buttonStyle(DDPressSpringStyle())
-        .liquidGlassBackground(cornerRadius: 32, updateMode: .once)
+        .background {
+            Circle().fill(.ultraThinMaterial)
+                .overlay(Circle().fill(Color.black.opacity(overVideo ? 0.28 : 0.06)))
+        }
+        .clipShape(Circle())
         .overlay(alignment: .top) {
             Circle()
                 .fill(LinearGradient(colors: [.white.opacity(0.4), .white.opacity(0)],
@@ -764,7 +772,7 @@ struct DDGlassBottomBar: View {
         }
         .scaleEffect(1 + 0.16 * proximity)
         .offset(y: -2 * proximity)
-        .foregroundStyle(active ? (overVideo ? Color.black.opacity(0.85) : ink) : ink.opacity(0.85))
+        .foregroundStyle(active ? Color(red: 0.04, green: 0.52, blue: 1.0) : ink.opacity(0.92))
         .shadow(color: .black.opacity(overVideo && !active ? 0.4 : 0), radius: 3, y: 1)
         .overlay(alignment: .topTrailing) {
             if badge > 0 {
