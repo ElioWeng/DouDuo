@@ -163,6 +163,29 @@ final class DouDuoUITests: XCTestCase {
         XCTAssertTrue(cell.waitForExistence(timeout: 10), "刷新后作品格子还在")
     }
 
+    /// 「我的」整页滚动：往上滑时页头（作品/喜欢/收藏胶囊）跟着一起滚走，不钉死在顶部
+    func testMineHeaderScrollsWithPage() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["DOUDUO_CHROME_MODE":"classic", "DOUDUO_GRID_FIXTURE":"1", "DOUDUO_SELF_FIXTURE":"1", "DOUDUO_OPEN":"mine"]
+        app.launchArguments = ["-douyin_muted_v1", "YES", "-douyin_autoplay_v1", "NO", "-douduo_dismissed_update_v1", "9.9.9"]
+        addTeardownBlock { app.terminate() }
+        app.launch()
+        let cell = app.buttons["douyin.grid.item.hashtag-travel"].firstMatch
+        XCTAssertTrue(cell.waitForExistence(timeout: 20))
+        let tab = app.buttons["douyin.mine.post"].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 10))
+        let beforeY = tab.frame.minY
+        attach(app, "mine-scroll-before")
+        let scroll = app.scrollViews.firstMatch
+        scroll.swipeUp(velocity: .fast)
+        scroll.swipeUp(velocity: .fast)
+        sleep(1)
+        attach(app, "mine-scroll-after")
+        // 页头滚走后胶囊要么不在屏上，要么位置明显上移；钉死不动则失败
+        let afterY = tab.exists ? tab.frame.minY : -999
+        XCTAssertTrue(afterY < beforeY - 80, "页头没跟着滚：before=\(beforeY) after=\(afterY)")
+    }
+
     func testAppearanceClassic() throws { try verifyAppearance(mode: "duoClassic") }
     func testAppearanceOrdinary() throws { try verifyAppearance(mode: "classic") }
 

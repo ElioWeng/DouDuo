@@ -1,0 +1,78 @@
+name: Profile scroll verify
+
+# 验证「我的」整页滚动：模拟器跑单个 UI 测试，往上滑后页头胶囊必须跟着滚走。
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: profile-scroll-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 选择 Xcode
+        run: |
+          CANDIDATE=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          sudo xcode-select -s "$CANDIDATE"
+          xcodebuild -version
+
+      - name: 安装 XcodeGen
+        run: brew install xcodegen || brew upgrade xcodegen
+
+      - name: 还原 VLCKit 缓存
+        id: vlckit
+        uses: actions/cache@v4
+        with:
+          path: Vendor/VLCKit/VLCKit-all.xcframework
+          key: vlckit-3.6.0-${{ runner.os }}-${{ runner.arch }}
+
+      - name: 下载 VLCKit
+        if: steps.vlckit.outputs.cache-hit != 'true'
+        run: sh scripts/fetch-vlckit.sh
+
+      - name: 生成工程
+        run: xcodegen generate
+
+      - name: 跑整页滚动 UI 测试
+        run: |
+          set -o pipefail
+          UDID=$(xcrun simctl list devices available | awk '
+            /^-- iOS / { ver=$3 }
+            /^    iPhone (17|18)/ && ver >= "27.1" && !found {
+              match($0, /\([0-9A-Fa-f-]{36}\)/); print substr($0, RSTART+1, 36); found=1
+            }')
+          [ -n "$UDID" ] || UDID=$(xcrun simctl list devices available | grep -E '^\s+iPhone' | head -1 | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
+          echo "UDID=$UDID"
+          xcodebuild test \
+            -project DouDuo.xcodeproj \
+            -scheme DouDuo \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            -derivedDataPath build/DerivedData \
+            -resultBundlePath build/profile-scroll.xcresult \
+            -only-testing:DouDuoUITests/DouDuoUITests/testMineHeaderScrollsWithPage \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" DEVELOPMENT_TEAM="" PROVISIONING_PROFILE_SPECIFIER="" \
+            > test.log 2>&1 || {
+              echo "::error::UI 测试失败"
+              grep -nE "(error:|XCTAssert|failed|页头没跟着滚)" test.log | head -60 || true
+              tail -120 test.log
+              exit 1
+            }
+          grep -E "(Test Case|passed|TEST SUCCEEDED)" test.log | tail -10
+
+      - name: 上传测试结果包和日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: profile-scroll-${{ github.run_number }}
+          path: |
+            build/profile-scroll.xcresult
+            test.log
+          if-no-files-found: warn
+          retention-days: 14

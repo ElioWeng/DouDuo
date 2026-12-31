@@ -1237,6 +1237,9 @@ struct DYGrid: View {
         GeometryReader { outer in
           ScrollViewReader { proxy in
             ScrollView {
+              // 页头、网格、页脚必须在同一个 LazyVStack 里：整页一起滚，往上滑页头跟着走，
+              // 不钉死在顶部（Ma 2026-12-31 反馈）。不要把页头挪回 ScrollView 外面。
+              LazyVStack(spacing: 0) {
                 if let scrollHeader { scrollHeader }
                 LazyVGrid(columns: cols, spacing: 2) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { i, a in
@@ -1259,6 +1262,7 @@ struct DYGrid: View {
                             }
                         )
                 }
+              }
             }
             .coordinateSpace(name: "ddgrid")
             .contentMargins(.bottom, DDGlassBarMetrics.reserve + 18, for: .scrollContent)
@@ -2975,7 +2979,17 @@ struct DYMineScreen: View {
             // 夹具：每拉一次第一页记一笔，UI 测试据此确认下拉刷新真的重拉了
             let model = DYPagedModel { cur in
                 DYLiveModel.log("DDMINE fixture fetch cursor=\(cur)")
-                return (items: DYFeedModel.hashtagFixtures, cursor: "0", hasMore: false)
+                // 复制成足够多行，UI 测试才能验证整页上滑时页头跟着滚走
+                let base = DYFeedModel.hashtagFixtures
+                let items = (0..<24).map { n -> DYAweme in
+                    let item = base[n % base.count]
+                    guard n >= base.count else { return item }
+                    return DYAweme(id: "\(item.id)-\(n)", desc: item.desc, width: item.width, height: item.height,
+                                   duration: item.duration, play: item.play, cover: item.cover, images: item.images,
+                                   author: item.author, stats: item.stats, music: item.music,
+                                   userDigged: item.userDigged, isCollect: item.isCollect)
+                }
+                return (items: items, cursor: "0", hasMore: false)
             }
             models[k] = model
             Task { await model.loadMore() }
@@ -3283,7 +3297,8 @@ struct DYAuthorScreen: View {
     @State private var confirmBlock = false
     @State private var player: DYAuthorPlay?
 
-    var body: some View {
+    /// 作者页头：跟作品网格同一个 ScrollView，整页一起滑（不要钉死在顶部）
+    private var authorScrollHeader: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let u = user {
                 DYUserHeader(user: u)
@@ -3307,15 +3322,20 @@ struct DYAuthorScreen: View {
             if let followMsg {
                 Text(followMsg).font(.caption2).foregroundStyle(.orange)
             }
-            DYGrid(items: posts, hasMore: hasMore, loading: loading, error: postErr, onLoadMore: { requestMore() }, onOpen: { i in
-                onWorkPresentationChange?(true)
-                player = DYAuthorPlay(playback: DYListPlayback(items: posts, start: i))
-            }, focusID: recentID)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .accessibilityIdentifier("douyin.author.works")
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
+        .padding(.bottom, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    var body: some View {
+        DYGrid(items: posts, hasMore: hasMore, loading: loading, error: postErr, onLoadMore: { requestMore() }, onOpen: { i in
+            onWorkPresentationChange?(true)
+            player = DYAuthorPlay(playback: DYListPlayback(items: posts, start: i))
+        }, focusID: recentID, scrollHeader: AnyView(authorScrollHeader))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityIdentifier("douyin.author.works")
         .background(Color.ddBackground)
         .dyEdgeBack(enabled: edgeBackEnabled) { close() }
         .accessibilityElement(children: .contain)
