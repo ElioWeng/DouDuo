@@ -570,8 +570,10 @@ struct DYClassicBottomBarHost<More: View>: View {
 private struct DDPressSpringStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.88 : 1)
-            .animation(.spring(response: 0.32, dampingFraction: 0.55), value: configuration.isPressed)
+            // 第十三版（Ma 规格6）：加号圆钮按下挤压变宽变扁，松手弹簧过冲回弹
+            .scaleEffect(x: configuration.isPressed ? 1.08 : 1,
+                         y: configuration.isPressed ? 0.92 : 1)
+            .animation(.spring(response: 0.45, dampingFraction: 0.62), value: configuration.isPressed)
     }
 }
 
@@ -597,9 +599,25 @@ struct DDGlassBottomBar: View {
     @State private var dragging = false
     @State private var dragMoved = false
     @State private var pressing = false
+    /// 第十三版动效（Ma 规格2/4）：水滴拉长量 0...1（速度越快越大）与带符号速度 -1...1
+    @State private var stretch: Double = 0
+    @State private var velocityNorm: Double = 0
+    @State private var lastDragDate: Date?
+    @State private var lastDragX: CGFloat = 0
 
-    /// 透镜吸附弹簧：带一点过冲的回弹
-    private var lensSpring: Animation { .spring(response: 0.38, dampingFraction: 0.68) }
+    /// 透镜吸附弹簧（Ma 规格1）：弹性弹簧带过冲回弹，不用 easeInOut
+    private var lensSpring: Animation { .spring(response: 0.45, dampingFraction: 0.62) }
+
+    /// 水滴形变（Ma 规格2/3）：滑动拉长 scaleX 1.12–1.18、scaleY 约 0.9；
+    /// 手指按住未拖动时挤压 scaleX 1.1、scaleY 0.94；停下弹簧回 1:1
+    private var lensScaleX: Double {
+        if pressing && !dragging { return 1.1 }
+        return 1 + 0.18 * stretch
+    }
+    private var lensScaleY: Double {
+        if pressing && !dragging { return 0.94 }
+        return 1 - 0.10 * stretch
+    }
 
     private var ink: Color { overVideo ? .white : Color.primary }
     /// 水滴当前最接近的标签（滑动中高亮随之变化）
@@ -619,18 +637,18 @@ struct DDGlassBottomBar: View {
         .onAppear { capsuleSlot = Double(selected.rawValue) }
         .onChange(of: selected) { _, new in
             if !dragging {
-                withAnimation(lensSpring) {
-                    capsuleSlot = Double(new.rawValue)
-                }
+                animateLens(to: Double(new.rawValue))
             }
         }
     }
 
     /// 透镜边缘高光：左上最亮、右下渐暗，近似玻璃透镜的边缘折光（非真折射）
     private var lensEdge: LinearGradient {
-        LinearGradient(colors: [.white.opacity(overVideo ? 0.95 : 0.8),
-                                .white.opacity(0.25),
-                                .white.opacity(overVideo ? 0.55 : 0.35)],
+        // Ma 规格4：描边亮度随速度变化，滑得越快边缘越亮
+        let boost = 0.25 * stretch
+        return LinearGradient(colors: [.white.opacity(min((overVideo ? 0.95 : 0.8) + boost, 1)),
+                                .white.opacity(0.25 + boost),
+                                .white.opacity(min((overVideo ? 0.55 : 0.35) + boost, 1))],
                        startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
@@ -644,8 +662,25 @@ struct DDGlassBottomBar: View {
                 Capsule()
                     .fill(Color.white.opacity(0.04))
                     .frame(width: max(slotW - 10, 52), height: 54)
-                    // 透镜不再叠 glassEffect/blur：玻璃套玻璃压在播放中的视频上每帧重模糊，是切页卡顿主因之一。
-                    // 只留渐变+边缘高光+阴影，观感接近、成本低一个数量级。
+                    // 第十三版（Ma 规格5）：透镜内部用 iOS 26 系统 clear 玻璃，
+                    // 实时背景模糊/折射偏移透出底层视频，不是纯色半透明；
+                    // 不用 BarredEwe（v9 黑块）、不用 ultraThinMaterial 深色叠层（v10 深色底）。
+                    .glassEffect(.clear, in: .capsule)
+                    // Ma 规格4：随胶囊位置+速度移动的径向高光
+                    .overlay {
+                        Capsule().fill(RadialGradient(
+                            colors: [.white.opacity(0.30 + 0.25 * stretch), .white.opacity(0)],
+                            center: UnitPoint(x: 0.30 + 0.40 * (capsuleSlot / 3) + 0.18 * velocityNorm,
+                                              y: 0.22),
+                            startRadius: 2, endRadius: 46))
+                        .allowsHitTesting(false)
+                    }
+                    // Ma 规格4：内阴影，速度越快越明显
+                    .overlay {
+                        Capsule().stroke(Color.black.opacity(0.10 + 0.10 * stretch), lineWidth: 3)
+                            .blur(radius: 3).offset(y: 2).clipShape(Capsule())
+                            .allowsHitTesting(false)
+                    }
                     .overlay(alignment: .top) {
                         Capsule()
                             .fill(LinearGradient(colors: [.white.opacity(0.28), .white.opacity(0)],
@@ -657,9 +692,10 @@ struct DDGlassBottomBar: View {
                     .overlay(Capsule().stroke(lensEdge, lineWidth: 1))
                     .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
                     .offset(x: capsuleSlot * slotW + 5)
-                    .scaleEffect(dragging ? 1.08 : (pressing ? 0.96 : 1))
-                    .animation(.spring(response: 0.32, dampingFraction: 0.55), value: dragging)
-                    .animation(.spring(response: 0.32, dampingFraction: 0.55), value: pressing)
+                    .scaleEffect(x: lensScaleX, y: lensScaleY)
+                    .animation(lensSpring, value: stretch)
+                    .animation(lensSpring, value: pressing)
+                    .animation(lensSpring, value: dragging)
                 HStack(spacing: 0) {
                     label("首页", "house", .home)
                     label("朋友", "person.2", .friends)
@@ -678,10 +714,22 @@ struct DDGlassBottomBar: View {
                         if dragMoved {
                             dragging = true
                             capsuleSlot = slot
+                            // Ma 规格2：按手指速度算拉长量，越快拉得越长（1.12–1.18）
+                            let now = Date()
+                            if let last = lastDragDate {
+                                let dt = max(now.timeIntervalSince(last), 0.001)
+                                let speed = Double(v.location.x - lastDragX) / dt
+                                velocityNorm = min(max(speed / 900, -1), 1)
+                                let a = abs(speed)
+                                stretch = a < 40 ? 0
+                                    : min(0.66 + 0.34 * min((a - 40) / 760, 1), 1)
+                            }
+                            lastDragDate = now
+                            lastDragX = v.location.x
                         }
                     }
                     .onEnded { v in
-                        defer { dragging = false; dragMoved = false; pressing = false }
+                        defer { dragging = false; dragMoved = false; pressing = false; lastDragDate = nil }
                         if !dragMoved {
                             let tapped = Int(min(max(v.location.x / slotW, 0), 3.99))
                             select(Item(rawValue: tapped) ?? selected)
@@ -712,42 +760,55 @@ struct DDGlassBottomBar: View {
                 .allowsHitTesting(false)
         }
         .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
-        .scaleEffect(pressing && !dragging ? 0.985 : 1)
-        .animation(.spring(response: 0.32, dampingFraction: 0.55), value: pressing)
     }
 
     /// 右边单独圆形玻璃 + 按钮
     private var plusButton: some View {
         Button(action: onPlus) {
-            Image(systemName: "plus")
-                .font(.system(size: 26, weight: .medium))
-                .foregroundStyle(ink)
-                .shadow(color: .black.opacity(overVideo ? 0.4 : 0), radius: 3, y: 1)
-                .frame(width: 64, height: 64)
-                .contentShape(Circle())
+            // 第十三版（Ma 规格6）：整个圆钮（底+高光+描边+图标）都在 label 里，
+            // 按下整圆挤压回弹，不是只有图标动
+            ZStack {
+                Circle().fill(Color.white.opacity(0.04))
+                    .glassEffect(.clear, in: .circle)
+                Circle()
+                    .fill(LinearGradient(colors: [.white.opacity(0.4), .white.opacity(0)],
+                                         startPoint: .top, endPoint: .bottom))
+                    .frame(height: 26)
+                    .padding(.horizontal, 12)
+                    .offset(y: -16)
+                Circle().stroke(lensEdge, lineWidth: 0.8)
+                Image(systemName: "plus")
+                    .font(.system(size: 26, weight: .medium))
+                    .foregroundStyle(ink)
+                    .shadow(color: .black.opacity(overVideo ? 0.4 : 0), radius: 3, y: 1)
+            }
+            .frame(width: 64, height: 64)
+            .contentShape(Circle())
         }
         .buttonStyle(DDPressSpringStyle())
-        .background { Circle().fill(Color.white.opacity(0.04)) }
-        .clipShape(Circle())
-        .overlay(alignment: .top) {
-            Circle()
-                .fill(LinearGradient(colors: [.white.opacity(0.4), .white.opacity(0)],
-                                     startPoint: .top, endPoint: .bottom))
-                .frame(height: 26)
-                .padding(.horizontal, 12)
-                .padding(.top, 3)
-                .allowsHitTesting(false)
-        }
-        .overlay(Circle().stroke(lensEdge, lineWidth: 0.8))
         .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
         .accessibilityLabel("发布作品")
         .accessibilityIdentifier("douyin.glassTab.plus")
     }
 
-    private func select(_ item: Item) {
-        withAnimation(lensSpring) {
-            capsuleSlot = Double(item.rawValue)
+    /// 透镜滑到目标槽位：先按距离/当前速度给水滴拉长量，再弹簧滑过去并回 1:1
+    private func animateLens(to target: Double) {
+        let distance = abs(target - capsuleSlot)
+        if distance > 0.01 {
+            velocityNorm = target > capsuleSlot ? 1 : -1
+            let s = max(stretch, min(0.66 + 0.17 * max(distance - 1, 0), 1))
+            var t = Transaction(); t.disablesAnimations = true
+            withTransaction(t) { stretch = s }
         }
+        withAnimation(lensSpring) {
+            capsuleSlot = target
+            stretch = 0
+            velocityNorm = 0
+        }
+    }
+
+    private func select(_ item: Item) {
+        animateLens(to: Double(item.rawValue))
         switch item {
         case .home: onHome()
         case .friends: onFriends()
