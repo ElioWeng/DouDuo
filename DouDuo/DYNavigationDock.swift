@@ -835,8 +835,6 @@ struct DDGlassBottomBar: View {
             // 按下整圆挤压回弹，不是只有图标动
             ZStack {
                 Circle().fill(Color.white.opacity(0.04))
-                    // 第十四版（Ma 规格）：加号用系统 .regular.interactive() 圆形玻璃
-                    .ddBottomGlassCircle()
                 Circle()
                     .fill(LinearGradient(colors: [.white.opacity(0.18), .white.opacity(0)],
                                          startPoint: .top, endPoint: .bottom))
@@ -851,6 +849,9 @@ struct DDGlassBottomBar: View {
             }
             .frame(width: 64, height: 64)
             .contentShape(Circle())
+            // 第十四版（Ma 规格）：加号用系统 .regular.interactive() 圆形玻璃，
+            // 玻璃加在整个圆钮容器上（加在底圆上会把 + 图标压暗，截图已验证）
+            .ddBottomGlassCircle()
         }
         .buttonStyle(DDPlusPressStyle())
         .shadow(color: .black.opacity(0.16), radius: 6, y: 3)
