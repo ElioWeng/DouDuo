@@ -2118,6 +2118,9 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     @State var lastFeedPull = Date.distantPast
     @State private var showMine = false
     @State private var showGlassUpload = false
+    /// 第十三版顶部频道栏（默认/简洁界面同样）：选中频道 + 未接入空状态
+    @State private var topChannel = "推荐"
+    @State private var unavailableChannel: String?
     /// 顶栏「我的」按钮用的账号头像
     @State private var myUser: DYUser?
     @State private var authorTarget: DYAweme.Author?
@@ -2134,7 +2137,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     /// 先弹页面、动画走完再让视频页退场；弹出时外层视频已经由 pauseAll(.cover) 暂停，不会漏声。
     @State private var messagesCovering = false
     /// 盖在视频上的页面（我的/信息/搜索/作者）打开时，所有视频和直播都停
-    private var overlayOpen: Bool { hashtagFilterPresented || (showSearch && (!searchIsSplit || searchSession?.presentsVideo == true)) || showMine || messagesCovering || authorTarget != nil }
+    private var overlayOpen: Bool { hashtagFilterPresented || (showSearch && (!searchIsSplit || searchSession?.presentsVideo == true)) || showMine || messagesCovering || unavailableChannel != nil || authorTarget != nil }
     @AppStorage(DDChromeMode.key) private var chromeModeRaw = DDChromeMode.classic.rawValue
     private var chromeMode: DDChromeMode { DDChromeMode(rawValue: chromeModeRaw) ?? .classic }
     /// 关注流列表与当前条留在屏幕上：切回关注页直接复用，不再每次重建、重新拉第一页。
@@ -2527,8 +2530,8 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                     selected: showMessages ? (messagesStartOnMine ? .mine : .messages) : tab == .follow ? .friends : .home,
                     unread: noticeUnread,
                     overVideo: true,
-                    onHome: { if tab != .recommend { tapChannel(.recommend, switchTab: selectTab) } },
-                    onFriends: { if tab != .follow { tapChannel(.follow, switchTab: selectTab) } },
+                    onHome: { unavailableChannel = nil; topChannel = "推荐"; if tab != .recommend { tapChannel(.recommend, switchTab: selectTab) } },
+                    onFriends: { unavailableChannel = nil; topChannel = "关注"; if tab != .follow { tapChannel(.follow, switchTab: selectTab) } },
                     onPlus: { showGlassUpload = true },
                     onMessages: { presentMessages(mine: false) },
                     onMine: { presentMessages(mine: true) })
@@ -2773,6 +2776,26 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
             } else {
                 recommendArea
             }
+            if let unavailableChannel {
+                VStack(spacing: 12) {
+                    Image(systemName: "tray")
+                        .font(.system(size: 40, weight: .light))
+                        .foregroundStyle(.white.opacity(0.8))
+                    Text("「\(unavailableChannel)」未接入")
+                        .font(.headline).foregroundStyle(.white)
+                    Text("抖多还没有这个频道的内容")
+                        .font(.subheadline).foregroundStyle(.white.opacity(0.75))
+                    Button("回推荐") {
+                        self.unavailableChannel = nil
+                        topChannel = "推荐"
+                        if tab != .recommend { tapChannel(.recommend, switchTab: selectTab) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black.opacity(0.55))
+                .accessibilityIdentifier("douyin.channel.unavailable")
+            }
             if let t = feed.toast {
                 Text(t).font(.footnote.weight(.medium)).foregroundStyle(.white)
                     .padding(.horizontal, 14).padding(.vertical, 8)
@@ -2848,102 +2871,31 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
 
     }
 
-    /// 顶部一排：左菜单，中间 关注/推荐/直播，右边 搜索 / 我的
-    /// 顶栏：只留「关注 / 推荐 / 直播」三个纯文字页签，不用胶囊，与状态栏时间/信号同一行。
-    /// 自适应仅收紧间距；消息与头像入口始终保留最小触摸区。
+    /// 第十三版顶部导航（Ma 录屏规格，默认界面同样）：汉堡 + 液态玻璃胶囊
+    /// 横滑频道列表 + 搜索。真 feed 直播/关注/推荐；其余未接入空状态。
     private var topBar: some View {
-        ViewThatFits(in: .horizontal) {
-            topBarRow(spacing: topNudge > 0 ? 5 : 14, hPad: 16)
-            topBarRow(spacing: 0, hPad: 10)
-            topBarRow(spacing: 0, hPad: 8)
-            topBarRow(spacing: 0, hPad: 5)
-        }
+        DDGlassTopBar(selected: topChannel,
+                      onSelect: { selectTopChannel($0) },
+                      onMenu: { showSettings = true },
+                      onSearch: { openSearch() })
         .themeShadow(.mediaLabel)
         .frame(maxWidth: .infinity, alignment: .center)
-        // 整行可点区域随内容高度撑开，避免点在文字上方的极窄条带时落空
         .frame(minHeight: 54)
-        // 合屏避让：用右侧内缩把居中点推左（small move），绝不把左边的「关注」推出屏幕
         .padding(.trailing, topNudge)
-        // 外屏（compact）状态区更深：外屏时间约 85pt，内屏（regular）约 39pt
-        // 注意用 size class 判断，不能用容器宽度——评论栏打开时视频区会变窄。
         .padding(.top, hSize == .regular ? 23 : 76)
+        .onChange(of: tab) { _, t in
+            if unavailableChannel == nil { topChannel = t.title }
+        }
     }
 
-    private func topBarRow(spacing: CGFloat, hPad: CGFloat) -> some View {
-        // 触摸区左右各扩 hPad、上下各扩 14（图标与字号不动）
-        HStack(spacing: spacing) {
-            ForEach(DYTab.allCases, id: \.self) { t in
-                Button { tapChannel(t, switchTab: selectTab) } label: {
-                    VStack(spacing: 3) {
-                        Text(t.title)
-                            .font(.headline.weight(tab == t ? .bold : .medium))
-                            .foregroundStyle(theme.media.onMedia.color(for: scheme).opacity(tab == t ? 1 : 0.62))
-                            .lineLimit(1).fixedSize()
-                        Capsule()
-                            .fill(theme.media.onMedia.color(for: scheme))
-                            .frame(width: 16, height: 3)
-                            .opacity(tab == t ? 1 : 0)
-                    }
-                    // 文字本身小，撑开触摸区，避免点不中/误判成下拉
-                    .padding(.horizontal, hPad)
-                    .padding(.vertical, 14)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("douyin.channel.\(t == .follow ? "follow" : t == .recommend ? "recommend" : "live")")
-                .accessibilityValue(t == .recommend && refreshing ? "正在刷新" : tab == t ? "已选择" : "")
-            }
-            // 「信息」：带字的入口，跟 tab 同款字体；未读红点独立显示
-            Button { messagesMounted = true; showMessages = true } label: {
-                // 跟左边页签同一结构（文字 + 3pt 下划线位，这里不显示）：页签文字被下划线顶高了 3pt，
-                // 「信息」只有文字就会比「直播」低一截
-                VStack(spacing: 3) {
-                    Text("信息")
-                        .font(.headline.weight(.medium))
-                        .foregroundStyle(theme.media.onMedia.color(for: scheme).opacity(0.62))
-                        .lineLimit(1).fixedSize()
-                    Capsule().frame(width: 16, height: 3).opacity(0)
-                }
-                .padding(.horizontal, hPad)
-                .padding(.vertical, 14)
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
-                .overlay(alignment: .topTrailing) {
-                    if noticeUnread > 0 {
-                        Circle().fill(theme.status.danger.color(for: scheme))
-                            .frame(width: 7, height: 7)
-                            .offset(x: -(hPad - 2), y: 10)
-                            .allowsHitTesting(false)
-                    }
-                }
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("信息")
-            .accessibilityIdentifier("douyin.messages.top")
-
-            // 「我的」：独立按钮（不属于 tab 切换）
-            Button { showMine = true } label: {
-                HStack(spacing: 5) {
-                    CachedAsyncImage(url: myUser?.avatar.flatMap(URL.init(string:))) { img in
-                        img.resizable().scaledToFill()
-                    } placeholder: {
-                        Image(systemName: "person.crop.circle")
-                            .font(.system(size: 19))
-                            .foregroundStyle(theme.media.onMedia.color(for: scheme).opacity(0.62))
-                    }
-                    .frame(width: 22, height: 22)
-                    .clipShape(Circle())
-                }
-                .padding(.horizontal, max(hPad - 2, 4))
-                .padding(.vertical, 12)
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("我的")
-            .accessibilityIdentifier("douyin.mine.top")
+    private func selectTopChannel(_ title: String) {
+        topChannel = title
+        switch title {
+        case "直播": unavailableChannel = nil; tapChannel(.live, switchTab: selectTab)
+        case "关注": unavailableChannel = nil; tapChannel(.follow, switchTab: selectTab)
+        case "推荐": unavailableChannel = nil; tapChannel(.recommend, switchTab: selectTab)
+        default: unavailableChannel = title
         }
-        .fixedSize()
     }
 
     /// The selector and current video actions share the same outer-column geometry.

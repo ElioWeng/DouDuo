@@ -776,7 +776,7 @@ struct DDGlassBottomBar: View {
                 Circle().fill(Color.white.opacity(0.04))
                     .glassEffect(.clear, in: .circle)
                 Circle()
-                    .fill(LinearGradient(colors: [.white.opacity(0.4), .white.opacity(0)],
+                    .fill(LinearGradient(colors: [.white.opacity(0.18), .white.opacity(0)],
                                          startPoint: .top, endPoint: .bottom))
                     .frame(height: 26)
                     .padding(.horizontal, 12)
