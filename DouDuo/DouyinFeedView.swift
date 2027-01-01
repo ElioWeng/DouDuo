@@ -2570,7 +2570,8 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
         .overlay {
             if messagesMounted {
             DYMessagesScreen(bridge: bridge, onClose: { dismissMessages() },
-                             onFriendsClose: { dismissMessages(); if tab != .follow { tapChannel(.follow, switchTab: selectTab) } },
+                             onFriendsClose: { dismissMessages(); unavailableChannel = nil; topChannel = "关注"; if tab != .follow { tapChannel(.follow, switchTab: selectTab) } },
+                             onHomeClose: { dismissMessages(); unavailableChannel = nil; topChannel = "推荐"; if tab != .recommend { tapChannel(.recommend, switchTab: selectTab) } },
                              mineContent: AnyView(DYMineScreen(bridge: bridge,
                                  onLogin: { reloadAfterLogin() },
                                  onAuthor: { a in showMessages = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { authorTarget = a.author } },
@@ -2613,7 +2614,8 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
             } else {
                 messagesCovering = false
                 DDPlayback.shared.releaseCover()
-                messagesStartOnMine = false
+                // 不在这里重置 messagesStartOnMine：presentMessages 每次都会显式设定，
+                // 关闭的 onChange 若晚于快速重开到达，会把新目标页覆盖回消息页（闪回根因）
                 Task { await refreshNoticeUnread() }
             }
         }
@@ -3845,6 +3847,9 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
     @State private var channelAuthorEdge = false
     @State private var channelWidth: CGFloat = 0
     @State private var channelSettling = false
+    /// settling 动画期间点到的频道先排队，动画结束立刻切过去。
+    /// 以前直接丢弃：透镜已滑过去、内容没切，选中态与内容脱节（v15 根因）
+    @State private var pendingChannel: DYTab?
     /// 第十三版顶部频道栏：选中频道名（默认推荐）；未接入频道点开的空状态页
     @State private var topChannel = "推荐"
     @State private var unavailableChannel: String?
@@ -4381,7 +4386,7 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
     /// Only an explicit tap on the selected recommendation channel refreshes.
     /// Swipes and programmatic channel selection preserve the current video.
     private func tapChannel(_ target: DYTab) {
-        guard !channelSettling else { return }
+        if channelSettling { pendingChannel = target; return }
         tapChannel(target, switchTab: selectTab)
     }
 
@@ -4419,7 +4424,8 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
 
     private func selectTab(_ target: DYTab) {
         DYLiveModel.log("DDTAB select target=\(target) from=\(tab) screen=classic settling=\(channelSettling) width=\(Int(channelWidth))")
-        guard tab != target, !channelSettling else { return }
+        if channelSettling { pendingChannel = target; return }
+        guard tab != target else { return }
         showComments = false
         authorTarget = nil
         guard channelWidth > 1 else {
@@ -4509,7 +4515,14 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                 channelAuthorEdge = false
                 channelSettling = false
             }
+            applyPendingChannel()
         }
+    }
+
+    private func applyPendingChannel() {
+        guard let pending = pendingChannel else { return }
+        pendingChannel = nil
+        if pending != tab { tapChannel(pending) }
     }
 
     private func finishChannel(at target: DYTab) {
@@ -4525,6 +4538,7 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                 channelSettling = false
             }
             playbackSuspended = false
+            applyPendingChannel()
         }
     }
 

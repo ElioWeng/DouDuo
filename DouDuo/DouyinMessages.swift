@@ -710,6 +710,9 @@ struct DYMessagesScreen: View {
     var onClose: (() -> Void)? = nil
     /// 底栏「朋友」：关掉消息页并切到关注流（不给就只关页）
     var onFriendsClose: (() -> Void)? = nil
+    /// 底栏「首页」：关掉消息页并切回推荐频道（只关页会停在关注流，
+    /// 透镜在「首页」内容却是关注网格——v15 修的脱节根因之一；不给就只关页）
+    var onHomeClose: (() -> Void)? = nil
     /// 右侧栏底部「我的」：给了 mineContent 就在信息页里原地切换（不跳页）；只给 onMine 则交外层处理
     var onMine: (() -> Void)? = nil
     /// 「我的」页内容（简洁/极简模式：跟信息页融合，共用右侧栏，点返回回到信息）
@@ -831,6 +834,11 @@ struct DYMessagesScreen: View {
                     .onChange(of: isPresented) { _, shown in
                         if shown, mineContent != nil { showingMine = startsOnMine }
                     }
+                    .onChange(of: startsOnMine) { _, mine in
+                        // 已盖着时外层又点「我的/消息」改了目标页：立刻跟上，
+                        // 不等下一次 isPresented 变化（快速连点会闪回旧页）
+                        if isPresented, mineContent != nil { showingMine = mine }
+                    }
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("douyin.messages.root")
                     .modifier(DYSystemTabBar(hidden: !sidebarVisible && navigation.hasDetail && !keepsSharedChatDock,
@@ -915,7 +923,7 @@ struct DYMessagesScreen: View {
                     selected: showingMine ? .mine : .messages,
                     unread: 0,
                     overVideo: false,
-                    onHome: { onClose?() },
+                    onHome: { if let onHomeClose { onHomeClose() } else { onClose?() } },
                     onFriends: { if let onFriendsClose { onFriendsClose() } else { onClose?() } },
                     onPlus: { showGlassUpload = true },
                     onMessages: { var tr = Transaction(); tr.disablesAnimations = true; withTransaction(tr) { showingMine = false } },

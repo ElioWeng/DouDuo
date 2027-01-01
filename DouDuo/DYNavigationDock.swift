@@ -654,6 +654,10 @@ struct DDGlassBottomBar: View {
     @State private var velocityNorm: Double = 0
     @State private var lastDragDate: Date?
     @State private var lastDragX: CGFloat = 0
+    /// 外层真实选中态的镜像：点按被外层拒绝/排队时透镜要滑回这里，
+    /// 不能停在点到的位置假装已切换（v15 脱节根因）
+    @State private var selectedMirror: Item = .home
+    @State private var selectGeneration = 0
 
     /// 透镜吸附弹簧（Ma 规格1）：弹性弹簧带过冲回弹，不用 easeInOut
     private var lensSpring: Animation { .spring(response: 0.45, dampingFraction: 0.62) }
@@ -699,8 +703,9 @@ struct DDGlassBottomBar: View {
         .padding(.bottom, 10)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("douyin.glassBottomBar")
-        .onAppear { capsuleSlot = Double(selected.rawValue) }
+        .onAppear { selectedMirror = selected; capsuleSlot = Double(selected.rawValue) }
         .onChange(of: selected) { _, new in
+            selectedMirror = new
             if !dragging {
                 animateLens(to: Double(new.rawValue))
             }
@@ -876,12 +881,21 @@ struct DDGlassBottomBar: View {
     }
 
     private func select(_ item: Item) {
-        animateLens(to: Double(item.rawValue))
+        // 先通知外层切页，再滑透镜；外层没切成（排队/拒绝）时滑回真实选中，
+        // 透镜位置永远以 selected 为准，不乐观假装已切换
         switch item {
         case .home: onHome()
         case .friends: onFriends()
         case .messages: onMessages()
         case .mine: onMine()
+        }
+        animateLens(to: Double(item.rawValue))
+        selectGeneration += 1
+        let generation = selectGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            guard generation == selectGeneration, !dragging,
+                  selectedMirror != item else { return }
+            animateLens(to: Double(selectedMirror.rawValue))
         }
     }
 
