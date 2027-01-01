@@ -3893,6 +3893,9 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
     @State private var channelAuthorEdge = false
     @State private var channelWidth: CGFloat = 0
     @State private var channelSettling = false
+    /// 第十三版顶部频道栏：选中频道名（默认推荐）；未接入频道点开的空状态页
+    @State private var topChannel = "推荐"
+    @State private var unavailableChannel: String?
     @State private var playbackSuspended = false
     /// 启动时就停在非首页：外层暂停只记一次，避免每次 scene 变化都加一层「被遮住」
     @State private var restoredTabPauseApplied = false
@@ -3903,7 +3906,7 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
         nonmutating set { mainTab = newValue ? .messages : .home }
     }
     /// A side-by-side author pane leaves the current video visible and playing.
-    private var overlayOpen: Bool { hashtagFilterPresented || (showSearch && (!searchIsSplit || searchSession?.presentsVideo == true)) || showMine || showMessages || authorWorkOpen || (authorTarget != nil && !supportsSidePanel) }
+    private var overlayOpen: Bool { hashtagFilterPresented || (showSearch && (!searchIsSplit || searchSession?.presentsVideo == true)) || showMine || showMessages || authorWorkOpen || unavailableChannel != nil || (authorTarget != nil && !supportsSidePanel) }
     /// 全局播放速度；长按临时倍速不修改持久化偏好。
     @AppStorage("douyin_playback_rate_v1") private var playbackRate = 1.0
     @State var noticeUnread = 0
@@ -4314,10 +4317,12 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                     overVideo: mainTab == .home,
                     onHome: {
                         if mainTab != .home { switchMainTab(.home) }
+                        unavailableChannel = nil; topChannel = "推荐"
                         if tab != .recommend { tapChannel(.recommend) }
                     },
                     onFriends: {
                         if mainTab != .home { switchMainTab(.home) }
+                        unavailableChannel = nil; topChannel = "关注"
                         if tab != .follow { tapChannel(.follow) }
                     },
                     onPlus: { showGlassUpload = true },
@@ -4470,7 +4475,7 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
             return
         }
         channelNeighbor = target
-        commitChannelDrag(to: target, duration: 0.28)
+        commitChannelDrag(to: target, duration: 0.22)
     }
 
     private var shownChannels: [DYTab] {
@@ -4601,6 +4606,26 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                     .allowsHitTesting(false)
                     .accessibilityIdentifier("douyin.toast")
             }
+                        if let unavailableChannel {
+                VStack(spacing: 12) {
+                    Image(systemName: "tray")
+                        .font(.system(size: 40, weight: .light))
+                        .foregroundStyle(.white.opacity(0.8))
+                    Text("「\(unavailableChannel)」未接入")
+                        .font(.headline).foregroundStyle(.white)
+                    Text("抖多还没有这个频道的内容")
+                        .font(.subheadline).foregroundStyle(.white.opacity(0.75))
+                    Button("回推荐") {
+                        self.unavailableChannel = nil
+                        topChannel = "推荐"
+                        if tab != .recommend { tapChannel(.recommend) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black.opacity(0.55))
+                .accessibilityIdentifier("douyin.channel.unavailable")
+            }
             #if DEBUG
             // UI 测试锚点：当前视频 id / 当前锁定倍速
             Text(currentID ?? "-").font(.caption2).opacity(0.01)
@@ -4617,7 +4642,6 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                 let headerInsets = compactDuoHeader && showComments ? compactHeaderInsets : insets
                 // This is a sibling of the pager, never a child of a video page.
                 topBar
-                    .frame(maxWidth: 440)
                     .frame(maxWidth: .infinity)
                 .buttonStyle(.plain)
                 .foregroundStyle(.white)
@@ -4627,7 +4651,7 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                 // The adjacent pane owns the horizontal status bar in landscape.
                 .padding(.top, anchorsHeaderToWindow ? 8 : headerTopInset)
                 .background {
-                    LinearGradient(colors: [.black.opacity(0.42), .clear], startPoint: .top, endPoint: .bottom)
+                    LinearGradient(colors: [.black.opacity(0.22), .clear], startPoint: .top, endPoint: .bottom)
                         .ignoresSafeArea(edges: .top).allowsHitTesting(false)
                 }
                 .offset(y: anchorsHeaderToWindow ? -header.frame(in: .global).minY : 0)
@@ -4674,47 +4698,29 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
 
     }
 
-    private var headerSearch: some View {
-        Button {
-            openSearch()
-        } label: {
-            Image(systemName: "magnifyingglass")
-                .font(.title2)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .accessibilityLabel("搜索")
-        .accessibilityIdentifier("douyin.search")
-        .accessibilityValue(showSearch ? "已打开" : "未打开")
-        .opacity(showSearch && searchIsSplit ? 0 : 1)
-        .allowsHitTesting(!(showSearch && searchIsSplit))
-        .accessibilityHidden(showSearch && searchIsSplit)
-    }
-
-    /// 保留原版频道切换；两侧操作及安全区由系统导航栏管理。
+    /// 第十三版顶部导航（Ma 录屏规格）：汉堡 + 液态玻璃胶囊横滑频道列表 + 搜索。
+    /// 真 feed：直播/关注/推荐接已有频道切换；团购/商城/同城/精选/短剧/热点
+    /// 抖多没有对应 feed，点开给明确的未接入空状态，不假装有内容。
     private var topBar: some View {
-        HStack(spacing: 0) {
-            ForEach(DYClassicChannelDrag.order, id: \.self) { channel in
-                Button { tapChannel(channel) } label: {
-                    VStack(spacing: 3) {
-                        Text(channel.title).font(.headline.weight(tab == channel ? .bold : .medium))
-                            .foregroundStyle(.white.opacity(tab == channel ? 1 : 0.62))
-                        Capsule().fill(.white).frame(width: 16, height: 3)
-                            .opacity(tab == channel ? 1 : 0)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
-                    .accessibilityIdentifier("douyin.channel.\(channel == .follow ? "follow" : channel == .recommend ? "recommend" : "live")")
-                }
-                .buttonStyle(.plain)
-                .frame(maxWidth: .infinity)
-                .accessibilityValue(channel == .recommend && refreshing ? "正在刷新" : tab == channel ? "已选择" : "")
-                .accessibilityHint(channel == .recommend && tab == .recommend ? "再次点击刷新推荐" : "切换频道")
-            }
-            headerSearch.frame(maxWidth: .infinity)
-        }
-        .frame(maxWidth: .infinity)
+        DDGlassTopBar(selected: topChannel,
+                      onSelect: { selectTopChannel($0) },
+                      onMenu: { showSettings = true },
+                      onSearch: { openSearch() })
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("douduo.feed")) } action: { topChrome = $0 }
         .themeShadow(.mediaLabel)
+        .onChange(of: tab) { _, t in
+            if unavailableChannel == nil { topChannel = t.title }
+        }
+    }
+
+    private func selectTopChannel(_ title: String) {
+        topChannel = title
+        switch title {
+        case "直播": unavailableChannel = nil; tapChannel(.live)
+        case "关注": unavailableChannel = nil; tapChannel(.follow)
+        case "推荐": unavailableChannel = nil; tapChannel(.recommend)
+        default: unavailableChannel = title
+        }
     }
 
     @ViewBuilder

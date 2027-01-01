@@ -675,10 +675,12 @@ struct DDGlassBottomBar: View {
                             startRadius: 2, endRadius: 46))
                         .allowsHitTesting(false)
                     }
-                    // Ma 规格4：内阴影，速度越快越明显
+                    // Ma 规格4：内阴影（不用 blur：压在视频上每帧重模糊是卡顿源，
+                    // 改描边渐变只走 opacity），速度越快越明显
                     .overlay {
-                        Capsule().stroke(Color.black.opacity(0.10 + 0.10 * stretch), lineWidth: 3)
-                            .blur(radius: 3).offset(y: 2).clipShape(Capsule())
+                        Capsule().stroke(LinearGradient(
+                            colors: [.clear, .black.opacity(0.10 + 0.10 * stretch)],
+                            startPoint: .top, endPoint: .bottom), lineWidth: 2)
                             .allowsHitTesting(false)
                     }
                     .overlay(alignment: .top) {
@@ -690,7 +692,7 @@ struct DDGlassBottomBar: View {
                             .padding(.top, 3)
                     }
                     .overlay(Capsule().stroke(lensEdge, lineWidth: 1))
-                    .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+                    .shadow(color: .black.opacity(0.18), radius: 4, y: 2)
                     .offset(x: capsuleSlot * slotW + 5)
                     .scaleEffect(x: lensScaleX, y: lensScaleY)
                     .animation(lensSpring, value: stretch)
@@ -719,10 +721,13 @@ struct DDGlassBottomBar: View {
                             if let last = lastDragDate {
                                 let dt = max(now.timeIntervalSince(last), 0.001)
                                 let speed = Double(v.location.x - lastDragX) / dt
-                                velocityNorm = min(max(speed / 900, -1), 1)
+                                // 节流：变化太小不写状态，少触发整栏重渲染（切换卡顿优化）
+                                let vn = min(max(speed / 900, -1), 1)
+                                if abs(vn - velocityNorm) > 0.05 { velocityNorm = vn }
                                 let a = abs(speed)
-                                stretch = a < 40 ? 0
+                                let st = a < 40 ? 0
                                     : min(0.66 + 0.34 * min((a - 40) / 760, 1), 1)
+                                if abs(st - stretch) > 0.03 || st == 0 { stretch = st }
                             }
                             lastDragDate = now
                             lastDragX = v.location.x
@@ -759,7 +764,7 @@ struct DDGlassBottomBar: View {
                 .padding(.top, 2)
                 .allowsHitTesting(false)
         }
-        .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
+        .shadow(color: .black.opacity(0.14), radius: 6, y: 3)
     }
 
     /// 右边单独圆形玻璃 + 按钮
@@ -786,7 +791,7 @@ struct DDGlassBottomBar: View {
             .contentShape(Circle())
         }
         .buttonStyle(DDPressSpringStyle())
-        .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
+        .shadow(color: .black.opacity(0.16), radius: 6, y: 3)
         .accessibilityLabel("发布作品")
         .accessibilityIdentifier("douyin.glassTab.plus")
     }
@@ -847,5 +852,114 @@ struct DDGlassBottomBar: View {
         .contentShape(Rectangle())
         .accessibilityIdentifier("douyin.glassTab.\(title)")
         .accessibilityValue(selected == target ? "已选择" : "")
+    }
+}
+
+// MARK: - 顶部液态玻璃频道栏（第十三版，Ma 录屏规格）
+
+/// 原版抖音首页顶部：汉堡 + 横滑频道列表 + 搜索。
+/// 频道列表装在液态玻璃悬浮胶囊条里（clear 玻璃+高光描边+顶部镜面反光，
+/// 透出视频、无黑块无深色底），玻璃条不动、频道在里面横滑；
+/// 汉堡/搜索是独立透明圆形玻璃按钮，按下挤压回弹；
+/// 选中频道白色加粗 + 透镜底 + 下方白线。默认选中「推荐」并滚到可见位置。
+struct DDGlassTopBar: View {
+    static let channels = ["直播", "团购", "商城", "同城", "关注", "推荐", "精选", "短剧", "热点"]
+    let selected: String
+    let onSelect: (String) -> Void
+    let onMenu: () -> Void
+    let onSearch: () -> Void
+
+    private var edge: LinearGradient {
+        LinearGradient(colors: [.white.opacity(0.95), .white.opacity(0.25), .white.opacity(0.55)],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            circleButton("line.3.horizontal", label: "菜单", id: "douyin.top.menu", action: onMenu)
+            channelCapsule
+            circleButton("magnifyingglass", label: "搜索", id: "douyin.search", action: onSearch)
+        }
+        .padding(.horizontal, 12)
+    }
+
+    private func circleButton(_ symbol: String, label: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            ZStack {
+                Circle().fill(Color.white.opacity(0.04))
+                    .glassEffect(.clear, in: .circle)
+                Circle().stroke(edge, lineWidth: 0.8)
+                Image(systemName: symbol)
+                    .font(.system(size: 19, weight: .medium))
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.45), radius: 3, y: 1)
+            }
+            .frame(width: 44, height: 44)
+            .contentShape(Circle())
+        }
+        .buttonStyle(DDPressSpringStyle())
+        .shadow(color: .black.opacity(0.14), radius: 6, y: 3)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(id)
+    }
+
+    private var channelCapsule: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 2) {
+                    ForEach(Self.channels, id: \.self) { title in
+                        Button { onSelect(title) } label: {
+                            VStack(spacing: 2) {
+                                Text(title)
+                                    .font(.system(size: 16, weight: selected == title ? .bold : .medium))
+                                    .foregroundStyle(.white.opacity(selected == title ? 1 : 0.72))
+                                    .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
+                                    .lineLimit(1).fixedSize()
+                                Capsule().fill(.white)
+                                    .frame(width: 16, height: 3)
+                                    .opacity(selected == title ? 1 : 0)
+                            }
+                            .frame(width: 54, height: 44)
+                            .background {
+                                if selected == title {
+                                    Capsule().fill(Color.white.opacity(0.16))
+                                        .overlay(Capsule().stroke(edge, lineWidth: 0.7))
+                                        .padding(.vertical, 3)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .id(title)
+                        .accessibilityIdentifier("douyin.channel.\(title)")
+                        .accessibilityValue(selected == title ? "已选择" : "")
+                    }
+                }
+                .padding(.horizontal, 6)
+            }
+            .onAppear { proxy.scrollTo(selected, anchor: .center) }
+            .onChange(of: selected) { _, new in
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.62)) {
+                    proxy.scrollTo(new, anchor: .center)
+                }
+            }
+        }
+        .frame(height: 50)
+        .background {
+            Capsule().fill(Color.white.opacity(0.07))
+                .glassEffect(.clear, in: .capsule)
+        }
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(edge, lineWidth: 0.8))
+        .overlay(alignment: .top) {
+            Capsule()
+                .fill(LinearGradient(colors: [.white.opacity(0.32), .white.opacity(0)],
+                                     startPoint: .top, endPoint: .bottom))
+                .frame(height: 16)
+                .padding(.horizontal, 28)
+                .padding(.top, 2)
+                .allowsHitTesting(false)
+        }
+        .shadow(color: .black.opacity(0.14), radius: 6, y: 3)
     }
 }
