@@ -577,11 +577,61 @@ private struct DDPressSpringStyle: ButtonStyle {
     }
 }
 
-/// 悬浮液态玻璃底栏（第八版透镜定版）：左边玻璃胶囊四项 首页/朋友/消息/我，
-/// 选中项是透镜水滴——iOS 系统 glassEffect 材质 + 边缘高光 + 顶部镜面反光近似
-/// 透镜感（真折射做不到，不声称真折射）；透镜跟手滑动、松手弹簧吸附，
-/// 图标随透镜靠近放大；右边单独圆形玻璃 + 按钮，按压弹簧回弹。
-/// 背景视频透出来；消息带红色未读角标。
+
+/// 第十四版（Ma 规格）：旧系统兜底的实时背景模糊。部署目标 iOS 26.0，
+/// 正常走系统 glassEffect；此路径只在 #available 不满足时用，
+/// 配合下面保留的弹簧手写形变（scale/高光）兜底，不用任何第三方玻璃库。
+private struct DDLegacyBlurView: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIVisualEffectView {
+        UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
+    }
+    func updateUIView(_ uiView: UIVisualEffectView, context: Context) {}
+}
+
+extension View {
+    /// 底栏胶囊玻璃：iOS 26+ 系统 .regular（透镜 interactive），旧系统 UIVisualEffectView 兜底
+    @ViewBuilder
+    func ddBottomGlassCapsule(interactive: Bool) -> some View {
+        if #available(iOS 26, *) {
+            if interactive {
+                glassEffect(.regular.interactive(), in: .capsule)
+            } else {
+                glassEffect(.regular, in: .capsule)
+            }
+        } else {
+            background { DDLegacyBlurView().clipShape(Capsule()) }
+        }
+    }
+
+    /// 加号圆钮玻璃：iOS 26+ 系统 .regular.interactive() 圆形，旧系统 UIVisualEffectView 兜底
+    @ViewBuilder
+    func ddBottomGlassCircle() -> some View {
+        if #available(iOS 26, *) {
+            glassEffect(.regular.interactive(), in: .circle)
+        } else {
+            background { DDLegacyBlurView().clipShape(Circle()) }
+        }
+    }
+}
+
+/// 加号按下挤压（第十四版减量）：系统 interactive 玻璃已有按压弹性，
+/// 手写挤压只留小幅，避免叠加夸张；松手弹簧过冲回弹
+private struct DDPlusPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(x: configuration.isPressed ? 1.04 : 1,
+                         y: configuration.isPressed ? 0.96 : 1)
+            .animation(.spring(response: 0.45, dampingFraction: 0.62), value: configuration.isPressed)
+    }
+}
+
+/// 悬浮液态玻璃底栏（第十四版，Ma 规格）：左边玻璃胶囊四项 首页/朋友/消息/我，
+/// 右边单独圆形 + 按钮，整排包进 GlassEffectContainer；透镜与加号用系统
+/// .glassEffect(.regular.interactive())，滑动/点按切换用 withAnimation 驱动
+/// 选中状态，玻璃融合与弹性交给系统；不用任何静态第三方玻璃库。
+/// 手写形变只留减量版（拖动小幅拉长、按压小幅挤压、径向高光），
+/// 避免和系统 interactive 叠加夸张；旧系统走 UIVisualEffectView + 弹簧形变兜底。
+/// 消息带红色未读角标。
 struct DDGlassBottomBar: View {
     enum Item: Int, CaseIterable { case home = 0, friends = 1, messages = 2, mine = 3 }
     let selected: Item
@@ -608,15 +658,17 @@ struct DDGlassBottomBar: View {
     /// 透镜吸附弹簧（Ma 规格1）：弹性弹簧带过冲回弹，不用 easeInOut
     private var lensSpring: Animation { .spring(response: 0.45, dampingFraction: 0.62) }
 
-    /// 水滴形变（Ma 规格2/3）：滑动拉长 scaleX 1.12–1.18、scaleY 约 0.9；
-    /// 手指按住未拖动时挤压 scaleX 1.1、scaleY 0.94；停下弹簧回 1:1
+    /// 水滴形变（第十四版减量）：系统 interactive 玻璃自带弹性，
+    /// 手写只留小幅——滑动拉长 scaleX 至多 1.08、scaleY 至多 0.95；
+    /// 手指按住未拖动时挤压 scaleX 1.04、scaleY 0.97；停下弹簧回 1:1。
+    /// 旧系统兜底时这套弹簧形变就是主要动效。
     private var lensScaleX: Double {
-        if pressing && !dragging { return 1.1 }
-        return 1 + 0.18 * stretch
+        if pressing && !dragging { return 1.04 }
+        return 1 + 0.08 * stretch
     }
     private var lensScaleY: Double {
-        if pressing && !dragging { return 0.94 }
-        return 1 - 0.10 * stretch
+        if pressing && !dragging { return 0.97 }
+        return 1 - 0.05 * stretch
     }
 
     private var ink: Color { overVideo ? .white : Color.primary }
@@ -626,9 +678,22 @@ struct DDGlassBottomBar: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            capsuleBar
-            plusButton
+        // 第十四版（Ma 规格）：底栏胶囊和加号按钮统一包进 GlassEffectContainer，
+        // 系统自动处理玻璃融合和弹性；旧系统无容器，直接排布走兜底材质
+        Group {
+            if #available(iOS 26, *) {
+                GlassEffectContainer(spacing: 20) {
+                    HStack(spacing: 12) {
+                        capsuleBar
+                        plusButton
+                    }
+                }
+            } else {
+                HStack(spacing: 12) {
+                    capsuleBar
+                    plusButton
+                }
+            }
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 10)
@@ -662,10 +727,11 @@ struct DDGlassBottomBar: View {
                 Capsule()
                     .fill(Color.white.opacity(0.04))
                     .frame(width: max(slotW - 10, 52), height: 54)
-                    // 第十三版（Ma 规格5）：透镜内部用 iOS 26 系统 clear 玻璃，
-                    // 实时背景模糊/折射偏移透出底层视频，不是纯色半透明；
-                    // 不用 BarredEwe（v9 黑块）、不用 ultraThinMaterial 深色叠层（v10 深色底）。
-                    .glassEffect(.clear, in: .capsule)
+                    // 第十四版（Ma 规格）：透镜用系统 .regular.interactive() 玻璃，
+                    // 在 GlassEffectContainer 内随选中状态变化自动融合/弹性；
+                    // 不用静态第三方库（BarredEwe v9 黑块禁用）。
+                    // regular 比 v13 clear 更不透明，是 Ma 指定规格。
+                    .ddBottomGlassCapsule(interactive: true)
                     // Ma 规格4：随胶囊位置+速度移动的径向高光
                     .overlay {
                         Capsule().fill(RadialGradient(
@@ -745,15 +811,10 @@ struct DDGlassBottomBar: View {
             )
         }
         .frame(height: 64)
-        // 第十二版（Ma 选「底栏加回玻璃胶囊背景」）：左边四项外加回悬浮玻璃
-        // 胶囊背景。走 v11 验证过的纯透明+高光描边路线：极低透明填充透出视频、
-        // 细高光描边+顶部镜面反光勾出胶囊轮廓；不用 BarredEwe/LiquidGlass
-        // （v9 视频层捕获失败成黑块），也不用 ultraThinMaterial+深色叠层
-        // （v10 深色底），绝不黑块/深色底。选中透镜在胶囊内滑动不变。
-        .background {
-            Capsule().fill(Color.white.opacity(overVideo ? 0.07 : 0.05))
-        }
-        .clipShape(Capsule())
+        // 第十四版（Ma 规格）：胶囊背景用系统 .regular 玻璃（非 interactive，
+        // 交互弹性在透镜上），和透镜/加号同在 GlassEffectContainer 里融合；
+        // 旧系统 UIVisualEffectView 兜底。不用第三方库，无黑块。
+        .ddBottomGlassCapsule(interactive: false)
         .overlay(Capsule().stroke(lensEdge, lineWidth: 0.8))
         .overlay(alignment: .top) {
             Capsule()
@@ -774,7 +835,8 @@ struct DDGlassBottomBar: View {
             // 按下整圆挤压回弹，不是只有图标动
             ZStack {
                 Circle().fill(Color.white.opacity(0.04))
-                    .glassEffect(.clear, in: .circle)
+                    // 第十四版（Ma 规格）：加号用系统 .regular.interactive() 圆形玻璃
+                    .ddBottomGlassCircle()
                 Circle()
                     .fill(LinearGradient(colors: [.white.opacity(0.18), .white.opacity(0)],
                                          startPoint: .top, endPoint: .bottom))
@@ -790,7 +852,7 @@ struct DDGlassBottomBar: View {
             .frame(width: 64, height: 64)
             .contentShape(Circle())
         }
-        .buttonStyle(DDPressSpringStyle())
+        .buttonStyle(DDPlusPressStyle())
         .shadow(color: .black.opacity(0.16), radius: 6, y: 3)
         .accessibilityLabel("发布作品")
         .accessibilityIdentifier("douyin.glassTab.plus")
